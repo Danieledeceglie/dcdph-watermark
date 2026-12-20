@@ -48,6 +48,7 @@ data class UiState(
     val sources: Set<String> = emptySet(),
     val albums: List<AlbumUi> = emptyList(),
     val processedCount: Int = 0,
+    val recentOutputs: List<Uri> = emptyList(),
     val log: List<LogEntry> = emptyList(),
     val jpegQuality: Int = 95,
     val outputAlbum: String = "",
@@ -101,8 +102,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun refreshStats() = viewModelScope.launch {
-        val (count, log) = withContext(Dispatchers.IO) { store.countDone() to store.recent() }
-        _ui.update { it.copy(processedCount = count, log = log) }
+        val (count, log, recent) = withContext(Dispatchers.IO) {
+            Triple(store.countDone(), store.recent(), store.recentOutputs().map(Uri::parse))
+        }
+        _ui.update { it.copy(processedCount = count, log = log, recentOutputs = recent) }
     }
 
     fun updateConfig(cfg: WatermarkConfig) {

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,7 +55,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,7 +75,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import it.dd.watermark.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -97,13 +100,13 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-private enum class Tab(val label: String) { WATERMARK("Watermark"), AUTO("Automatico"), BATCH("Elabora") }
+internal enum class Tab(val label: String) { HOME("Home"), WATERMARK("Logo"), AUTO("Automatico"), BATCH("Elabora") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppScreen(vm: MainViewModel, ui: UiState) {
     val ctx = LocalContext.current
-    var tab by rememberSaveable { mutableStateOf(Tab.WATERMARK) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     val engine by WatermarkEngine.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var perm by remember { mutableIntStateOf(0) } // forza la rilettura dei permessi
@@ -120,7 +123,19 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("DCD Watermark", fontWeight = FontWeight.SemiBold) }) },
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(BrandDark), contentAlignment = Alignment.Center) {
+                            Image(painterResource(R.mipmap.ic_launcher_fg), contentDescription = null, Modifier.size(32.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(if (tab == Tab.HOME) "DCD Watermark" else tab.label, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            )
+        },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
@@ -129,6 +144,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                         selected = tab == t, onClick = { tab = t }, label = { Text(t.label) },
                         icon = {
                             Icon(when (t) {
+                                Tab.HOME -> Icons.Default.Home
                                 Tab.WATERMARK -> Icons.Default.Edit
                                 Tab.AUTO -> Icons.Default.Refresh
                                 Tab.BATCH -> Icons.Default.Build
@@ -151,6 +167,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                     onSettings = { ctx.startActivity(SystemHelpers.appDetails(ctx)) })
             }
             when (tab) {
+                Tab.HOME -> item { HomeTab(vm, ui, engine, hasMedia, perm) { tab = it } }
                 Tab.WATERMARK -> item { WatermarkTab(vm, ui) }
                 Tab.AUTO -> item { AutoTab(vm, ui, engine, hasMedia, perm) }
                 Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
@@ -159,11 +176,18 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     }
 }
 
+internal val BrandDark = Color(0xFF1F1B18)
+internal val BrandAmber = Color(0xFFE0A458)
+
 @Composable
-private fun Section(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+internal fun Section(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             content()
         }
@@ -255,20 +279,8 @@ private fun WatermarkTab(vm: MainViewModel, ui: UiState) {
                 }
             }
         }
-        Section("Posizione") {
-            val glyphs = listOf("↖", "↑", "↗", "←", "•", "→", "↙", "↓", "↘")
-            Anchor.entries.chunked(3).forEachIndexed { row, anchors ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    anchors.forEachIndexed { col, a ->
-                        FilterChip(
-                            selected = cfg.anchor == a,
-                            onClick = { vm.updateConfig(cfg.copy(anchor = a)) },
-                            label = { Text(glyphs[row * 3 + col], Modifier.width(28.dp)) }
-                        )
-                    }
-                }
-            }
-            Text(cfg.anchor.label, style = MaterialTheme.typography.bodySmall)
+        Section("Posizione", cfg.anchor.label) {
+            AnchorPicker(cfg.anchor) { vm.updateConfig(cfg.copy(anchor = it)) }
         }
         Section("Dimensione, opacità e margine") {
             LabeledSlider("Dimensione", "${cfg.sizePercent.roundToInt()}% del lato corto", cfg.sizePercent,
@@ -278,6 +290,36 @@ private fun WatermarkTab(vm: MainViewModel, ui: UiState) {
             }
             LabeledSlider("Margine", "${"%.1f".format(cfg.marginPercent)}%", cfg.marginPercent,
                 0f..WatermarkConfig.MAX_MARGIN) { vm.updateConfig(cfg.copy(marginPercent = it)) }
+        }
+    }
+}
+
+/** Selettore visivo: un fotogramma con 9 punti di ancoraggio. */
+@Composable
+private fun AnchorPicker(selected: Anchor, onSelect: (Anchor) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RoundedCornerShape(16.dp))
+            .background(cs.surfaceVariant).padding(12.dp)
+    ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Anchor.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { a ->
+                        val sel = a == selected
+                        Box(
+                            Modifier.size(width = 60.dp, height = 38.dp).clip(RoundedCornerShape(10.dp))
+                                .background(if (sel) cs.primary else cs.surface)
+                                .border(1.dp, if (sel) cs.primary else cs.outlineVariant, RoundedCornerShape(10.dp))
+                                .clickable { onSelect(a) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (sel) Text("DCD", color = cs.onPrimary, style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -428,7 +470,7 @@ private fun UpdateSection(auto: Boolean, vm: MainViewModel) {
 }
 
 @Composable
-private fun Hint(text: String) =
+internal fun Hint(text: String) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 
 @Composable

@@ -79,6 +79,16 @@ class ProcessedStore private constructor(ctx: Context) :
         return out
     }
 
+    /** URI delle ultime copie create, dalla più recente. */
+    fun recentOutputs(limit: Int = 12): List<String> {
+        val out = ArrayList<String>()
+        readableDatabase.query(T, arrayOf("output_uri"), "status=? AND output_uri IS NOT NULL AND output_uri<>''",
+            arrayOf(DONE.toString()), null, null, "at DESC", limit.toString()).use { c ->
+            while (c.moveToNext()) out += c.getString(0)
+        }
+        return out
+    }
+
     @Synchronized
     fun clear() { writableDatabase.delete(T, null, null) }
 
