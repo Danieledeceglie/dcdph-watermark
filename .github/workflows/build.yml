@@ -24,6 +24,22 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleRelease
+      - name: Riepilogo test e lint
+        if: always()
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, re
+          t = f = 0
+          for x in glob.glob('app/build/test-results/**/*.xml', recursive=True):
+              m = re.search(r'tests="(\d+)" skipped="\d+" failures="(\d+)" errors="(\d+)"', open(x).read())
+              t += int(m[1]); f += int(m[2]) + int(m[3])
+          print(f"Test unitari: {t} eseguiti, {f} falliti")
+          for x in glob.glob('app/build/reports/lint-results-debug.txt'):
+              lines = open(x).read().strip().splitlines()
+              print("Lint: " + lines[-1])
+              for l in lines:
+                  if ': Error:' in l: print("  " + l)
+          PY
       - name: Rinomina APK
         run: |
           V=$(grep versionName app/build.gradle.kts | sed -E 's/.*"(.*)".*/\1/')
