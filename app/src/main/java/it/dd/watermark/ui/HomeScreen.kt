@@ -55,7 +55,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -236,11 +236,11 @@ private fun CheckItem(label: String, ok: Boolean, onClick: () -> Unit) {
 @Composable
 private fun Thumb(uri: Uri, size: Dp, onClick: () -> Unit) {
     val ctx = LocalContext.current
-    val bmp by produceState<ImageBitmap?>(null, uri) {
-        val loaded = withContext(Dispatchers.IO) {
+    var bmp by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(uri) {
+        bmp = withContext(Dispatchers.IO) {
             runCatching { ctx.contentResolver.loadThumbnail(uri, Size(320, 320), null).asImageBitmap() }.getOrNull()
         }
-        value = loaded
     }
     Box(
         Modifier.size(size).clip(RoundedCornerShape(14.dp))
