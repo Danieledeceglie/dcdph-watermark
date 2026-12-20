@@ -1,6 +1,8 @@
 package it.dd.watermark.service
 
+import android.Manifest
 import android.app.Service
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -50,7 +52,9 @@ class MonitorService : Service() {
                     Prefs(this@MonitorService).monitoringEnabled -> s.lastMessage ?: "In attesa di nuove foto"
                     else -> "Elaborazione completata"
                 }
-                runCatching {
+                val allowed = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
+                    this@MonitorService, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                if (allowed) runCatching {
                     NotificationManagerCompat.from(this@MonitorService).notify(
                         Notifications.ID_MONITOR,
                         Notifications.monitor(this@MonitorService, text, if (s.running) s.done to s.total else null)
