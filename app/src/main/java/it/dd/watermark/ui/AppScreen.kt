@@ -29,7 +29,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.IconButton
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -104,7 +107,10 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-internal enum class Tab(val label: String) { HOME("Home"), WATERMARK("Logo"), AUTO("Automatico"), BATCH("Elabora") }
+internal enum class Tab(val label: String) {
+    HOME("Home"), WATERMARK("Logo e stile"), AUTO("Automatico"), BATCH("Elabora foto"), SHARE("Tagga e invia"),
+    HISTORY("Storico"), HYPEROS("Configura HyperOS"), SETTINGS("Impostazioni")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -126,37 +132,28 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
         ui.message?.let { snackbar.showSnackbar(it); vm.toast(null) }
     }
 
+    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
+                navigationIcon = {
+                    if (tab != Tab.HOME) IconButton(onClick = { tab = Tab.HOME }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Indietro")
+                    }
+                },
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (tab == Tab.HOME) Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(BrandDark), contentAlignment = Alignment.Center) {
                             Image(painterResource(R.mipmap.ic_launcher_fg), contentDescription = null, Modifier.size(32.dp))
                         }
                         Spacer(Modifier.width(10.dp))
-                        Text(if (tab == Tab.HOME) "DCD Watermark" else tab.label, fontWeight = FontWeight.SemiBold)
-                    }
+                        Text("DCD Watermark", fontWeight = FontWeight.SemiBold)
+                    } else Text(tab.label, fontWeight = FontWeight.SemiBold)
                 }
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t, onClick = { tab = t }, label = { Text(t.label) },
-                        icon = {
-                            Icon(when (t) {
-                                Tab.HOME -> Icons.Default.Home
-                                Tab.WATERMARK -> Icons.Default.Edit
-                                Tab.AUTO -> Icons.Default.Refresh
-                                Tab.BATCH -> Icons.Default.Build
-                            }, contentDescription = null)
-                        })
-                }
-            }
-        }
     ) { pad ->
         val hasMedia = remember(perm) { SystemHelpers.hasFullMediaAccess(ctx) }
         val partial = remember(perm) { SystemHelpers.hasPartialAccess(ctx) }
@@ -175,6 +172,10 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                 Tab.WATERMARK -> item { WatermarkTab(vm, ui) }
                 Tab.AUTO -> item { AutoTab(vm, ui, engine, hasMedia, perm) }
                 Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
+                Tab.SHARE -> item { ShareTab(vm, ui) }
+                Tab.HISTORY -> item { HistoryTab(vm, ui) }
+                Tab.HYPEROS -> item { HyperOsTab(perm) }
+                Tab.SETTINGS -> item { SettingsTab(vm, ui) }
             }
         }
     }
@@ -219,7 +220,7 @@ private fun PermissionCard(partial: Boolean, onRequest: () -> Unit, onSettings: 
 // ---------------------------------------------------------------- Watermark
 
 @Composable
-private fun WatermarkTab(vm: MainViewModel, ui: UiState) {
+internal fun WatermarkTab(vm: MainViewModel, ui: UiState) {
     val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let(vm::importLogo)
     }
@@ -419,9 +420,8 @@ private fun WatermarkPreview(base: ImageBitmap?, logo: ImageBitmap?, cfg: Waterm
 // ---------------------------------------------------------------- Automatico
 
 @Composable
-private fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedia: Boolean, perm: Int) {
+internal fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedia: Boolean, perm: Int) {
     val ctx = LocalContext.current
-    val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
     val notifOk = remember(perm) { SystemHelpers.hasNotifications(ctx) }
     val locationOk = remember(perm) { SystemHelpers.hasLocationAccess(ctx) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -435,7 +435,7 @@ private fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedi
                 })
             }
             when {
-                ui.logo == null -> Hint("Importa prima il logo nella scheda Watermark.")
+                ui.logo == null -> Hint("Scegli prima il logo in \"Logo e stile\".")
                 ui.sources.isEmpty() -> Hint("Seleziona almeno un album sorgente qui sotto.")
                 !notifOk -> Hint("Notifiche disattivate: il servizio funziona, ma Android nasconde la notifica di stato.")
             }
@@ -462,6 +462,15 @@ private fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedi
             TextButton(onClick = { vm.refreshAlbums() }) { Text("Aggiorna elenco") }
         }
 
+    }
+}
+
+@Composable
+internal fun HyperOsTab(perm: Int) {
+    val ctx = LocalContext.current
+    val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
+    val notifOk = remember(perm) { SystemHelpers.hasNotifications(ctx) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Section("Configurazione HyperOS",
             "HyperOS chiude in modo aggressivo le app in background. Per un monitoraggio affidabile completa tutti i passaggi.") {
             StepRow("1. Batteria: nessuna restrizione", batteryOk) {
@@ -476,6 +485,13 @@ private fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedi
                 style = MaterialTheme.typography.bodyMedium)
         }
 
+    }
+}
+
+@Composable
+internal fun SettingsTab(vm: MainViewModel, ui: UiState) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutputAlbumSection(ui.outputAlbum, vm::setOutputAlbum)
         UpdateSection(ui.autoUpdate, vm)
         Section("Impostazioni") {
             LabeledSlider("Qualità JPEG", "${ui.jpegQuality}", ui.jpegQuality.toFloat(), 80f..100f) { vm.setQuality(it.roundToInt()) }
@@ -550,11 +566,10 @@ private fun OutputAlbumSection(current: String, onSave: (String) -> Unit) {
 }
 
 @Composable
-private fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedia: Boolean) {
+internal fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedia: Boolean) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         vm.processUris(uris)
     }
-    var confirmClear by remember { mutableStateOf(false) }
     val canRun = ui.logo != null && !engine.running
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (engine.running) Section("Elaborazione in corso") {
@@ -564,8 +579,7 @@ private fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMed
             )
             Text("${engine.done + 1} di ${engine.total} · ${engine.current ?: ""}", style = MaterialTheme.typography.bodySmall)
         }
-        if (ui.logo == null) Hint("Importa prima il logo nella scheda Watermark.")
-        OutputAlbumSection(ui.outputAlbum, vm::setOutputAlbum)
+        if (ui.logo == null) Hint("Scegli prima il logo in \"Logo e stile\".")
         Section("Foto esistenti", "Le copie con logo finiscono nell'album \"${ui.outputAlbum}\". Le foto già elaborate vengono saltate.") {
             Button(enabled = canRun, onClick = {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -586,9 +600,16 @@ private fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMed
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun HistoryTab(vm: MainViewModel, ui: UiState) {
+    var confirmClear by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Section("Storico", "${ui.processedCount} foto elaborate") {
             val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-            ui.log.take(15).forEach { e ->
+            ui.log.take(30).forEach { e ->
                 Text("${if (e.ok) "✓" else "✗"} ${e.name} · ${fmt.format(Date(e.at))}" + (e.message?.let { " – $it" } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (e.ok) Color.Unspecified else MaterialTheme.colorScheme.error)

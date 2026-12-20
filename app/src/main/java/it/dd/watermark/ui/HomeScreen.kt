@@ -40,6 +40,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Warning
@@ -75,6 +85,15 @@ import it.dd.watermark.core.EngineState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private data class HomeAction(
+    val tab: Tab?,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val warn: Boolean = false,
+    val onClick: (() -> Unit)? = null,
+)
+
 @Composable
 internal fun HomeTab(
     vm: MainViewModel,
@@ -90,26 +109,48 @@ internal fun HomeTab(
     var sharing by remember { mutableStateOf<Uri?>(null) }
     sharing?.let { uri -> ShareDialog(vm, uri, ui.tags[uri.toString()]) { sharing = null } }
 
+    val actions = listOf(
+        HomeAction(Tab.WATERMARK, "Logo e stile",
+            ui.activeLogo?.removeSuffix(".png") ?: "Scegli il logo", Icons.Rounded.Palette, warn = ui.logo == null),
+        HomeAction(Tab.AUTO, "Automatico",
+            if (ui.monitoring) "Attivo · ${ui.sources.size} album" else "In pausa", Icons.Rounded.AutoMode,
+            warn = ui.sources.isEmpty()),
+        HomeAction(Tab.BATCH, "Elabora foto", "Foto già scattate", Icons.Rounded.AddPhotoAlternate),
+        HomeAction(Tab.SHARE, "Tagga e invia", "Su WhatsApp", Icons.AutoMirrored.Rounded.Send),
+        HomeAction(Tab.HISTORY, "Storico", "${ui.processedCount} foto elaborate", Icons.Rounded.History),
+        HomeAction(null, "Galleria", "Album \"${ui.outputAlbum}\"", Icons.Rounded.Collections) {
+            runCatching {
+                ctx.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { vm.toast("Nessuna app Galleria trovata") }
+        },
+        HomeAction(Tab.HYPEROS, "HyperOS", if (batteryOk) "Configurato" else "Da completare",
+            Icons.Rounded.BatteryChargingFull, warn = !batteryOk),
+        HomeAction(Tab.SETTINGS, "Impostazioni", "Album, aggiornamenti, tema", Icons.Rounded.Settings),
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         HeroCard(ui, engine, canEnable) { enable ->
             if (!vm.setMonitoring(enable)) vm.toast("Android ha impedito l'avvio del servizio: riprova")
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile("Foto elaborate", ui.processedCount.toString())
-            StatTile("Album sorgente", ui.sources.size.toString())
-            StatTile("Destinazione", ui.outputAlbum, small = true)
+        actions.chunked(2).forEachIndexed { row, pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEachIndexed { col, a ->
+                    ActionTile(a, palette = (row * 2 + col) % 4) {
+                        a.onClick?.invoke() ?: a.tab?.let(navigate)
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
 
-        Section("Ultime foto con logo", "Tocca una foto per taggare il soggetto e inviarla su WhatsApp.") {
-            if (ui.recentOutputs.isEmpty()) {
-                Text("Le copie con il logo compariranno qui. Scatta una foto o elabora quelle esistenti.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
+        if (ui.recentOutputs.isNotEmpty()) {
+            Section("Ultime foto con logo", "Tocca una foto per taggare il soggetto e inviarla.") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ui.recentOutputs, key = { it.toString() }) { uri ->
-                        Column(Modifier.width(104.dp)) {
-                            Thumb(uri, 104.dp) { sharing = uri }
+                    items(ui.recentOutputs.take(12), key = { it.toString() }) { uri ->
+                        Column(Modifier.width(96.dp)) {
+                            Thumb(uri, 96.dp) { sharing = uri }
                             ui.tags[uri.toString()]?.first?.takeIf { it.isNotBlank() }?.let {
                                 Text("@ $it", style = MaterialTheme.typography.labelSmall, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
@@ -120,17 +161,76 @@ internal fun HomeTab(
             }
         }
 
-        Section("Configurazione") {
-            CheckItem("Logo scelto", ui.logo != null) { navigate(Tab.WATERMARK) }
-            CheckItem("Accesso a tutte le foto", hasMedia) { ctx.startActivity(SystemHelpers.appDetails(ctx)) }
-            CheckItem("Album sorgente selezionati", ui.sources.isNotEmpty()) { navigate(Tab.AUTO) }
-            CheckItem("Monitoraggio attivo", ui.monitoring) { navigate(Tab.AUTO) }
-            CheckItem("Batteria senza restrizioni (HyperOS)", batteryOk) { navigate(Tab.AUTO) }
+        val missing = !hasMedia || ui.logo == null || ui.sources.isEmpty() || !batteryOk
+        if (missing) Section("Da completare") {
+            if (!hasMedia) CheckItem("Accesso a tutte le foto", false) { ctx.startActivity(SystemHelpers.appDetails(ctx)) }
+            if (ui.logo == null) CheckItem("Scegli il logo", false) { navigate(Tab.WATERMARK) }
+            if (ui.sources.isEmpty()) CheckItem("Seleziona gli album sorgente", false) { navigate(Tab.AUTO) }
+            if (!batteryOk) CheckItem("Batteria senza restrizioni (HyperOS)", false) { navigate(Tab.HYPEROS) }
         }
+    }
+}
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalButton(onClick = { navigate(Tab.BATCH) }, modifier = Modifier.weight(1f)) { Text("Elabora foto") }
-            OutlinedButton(onClick = { navigate(Tab.WATERMARK) }, modifier = Modifier.weight(1f)) { Text("Modifica logo") }
+@Composable
+private fun RowScope.ActionTile(a: HomeAction, palette: Int, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val (bg, fg) = when (palette) {
+        0 -> cs.primaryContainer to cs.onPrimaryContainer
+        1 -> cs.secondaryContainer to cs.onSecondaryContainer
+        2 -> cs.tertiaryContainer to cs.onTertiaryContainer
+        else -> cs.surfaceContainerHigh to cs.onSurface
+    }
+    Card(
+        onClick = onClick,
+        modifier = Modifier.weight(1f).height(128.dp),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg)
+    ) {
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(fg.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(a.icon, contentDescription = null, modifier = Modifier.size(26.dp)) }
+                Spacer(Modifier.weight(1f))
+                if (a.warn) Box(Modifier.size(10.dp).clip(CircleShape).background(cs.error))
+            }
+            Column {
+                Text(a.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(a.subtitle, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.75f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Tutte le copie recenti in griglia: tocca per taggare e inviare. */
+@Composable
+internal fun ShareTab(vm: MainViewModel, ui: UiState) {
+    var sharing by remember { mutableStateOf<Uri?>(null) }
+    sharing?.let { uri -> ShareDialog(vm, uri, ui.tags[uri.toString()]) { sharing = null } }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Section("Scegli una foto", "Aggiungi il nome del soggetto e inviala su WhatsApp, anche direttamente nella sua chat.") {
+            if (ui.recentOutputs.isEmpty()) {
+                Text("Non ci sono ancora foto con il logo.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            ui.recentOutputs.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { uri ->
+                        Column(Modifier.weight(1f)) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                                Thumb(uri, null) { sharing = uri }
+                            }
+                            Text(ui.tags[uri.toString()]?.first?.takeIf { it.isNotBlank() }?.let { "@ $it" } ?: " ",
+                                style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }
@@ -202,23 +302,6 @@ private fun HeroCard(ui: UiState, engine: EngineState, canEnable: Boolean, onTog
 }
 
 @Composable
-private fun RowScope.StatTile(label: String, value: String, small: Boolean = false) {
-    Card(
-        Modifier.weight(1f),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(value, style = if (small) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
 private fun CheckItem(label: String, ok: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
@@ -234,7 +317,7 @@ private fun CheckItem(label: String, ok: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Thumb(uri: Uri, size: Dp, onClick: () -> Unit) {
+private fun Thumb(uri: Uri, size: Dp?, onClick: () -> Unit) {
     val ctx = LocalContext.current
     var bmp by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(uri) {
@@ -243,7 +326,7 @@ private fun Thumb(uri: Uri, size: Dp, onClick: () -> Unit) {
         }
     }
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(14.dp))
+        (if (size != null) Modifier.size(size) else Modifier.fillMaxSize()).clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick)
     ) {
         bmp?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
