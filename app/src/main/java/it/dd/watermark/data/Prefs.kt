@@ -2,6 +2,7 @@ package it.dd.watermark.data
 
 import android.content.Context
 import it.dd.watermark.core.Anchor
+import it.dd.watermark.core.Naming
 import it.dd.watermark.core.WatermarkConfig
 import java.io.File
 
@@ -57,6 +58,20 @@ class Prefs(context: Context) {
     var lastScanSeconds: Long
         get() = sp.getLong("last_scan", 0L)
         set(v) = sp.edit().putLong("last_scan", v).apply()
+
+    /** Album (cartella in DCIM) in cui salvare le copie con il logo. */
+    var outputAlbum: String
+        get() = Naming.sanitizeAlbum(sp.getString("output_album", null))
+        set(v) {
+            val old = outputAlbum
+            val new = Naming.sanitizeAlbum(v)
+            sp.edit().putString("output_album", new)
+                .putStringSet("past_albums", sp.getStringSet("past_albums", emptySet())!! + old).apply()
+        }
+
+    /** Album attuale e precedenti: esclusi sempre dalle sorgenti per non rielaborare le copie. */
+    val outputAlbums: Set<String>
+        get() = sp.getStringSet("past_albums", emptySet())!! + outputAlbum + Naming.DEFAULT_ALBUM
 
     var jpegQuality: Int
         get() = sp.getInt("jpeg_quality", 95)

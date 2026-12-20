@@ -23,7 +23,7 @@ sealed class ProcessResult {
 class PhotoProcessor(private val ctx: Context) {
     private val resolver = ctx.contentResolver
 
-    fun process(src: MediaImage, cfg: WatermarkConfig, logo: Bitmap, jpegQuality: Int): ProcessResult {
+    fun process(src: MediaImage, cfg: WatermarkConfig, logo: Bitmap, jpegQuality: Int, album: String): ProcessResult {
         val readUri = originalUri(src.uri)
         val exif = readExif(readUri)
         if (exif[ExifInterface.TAG_SOFTWARE]?.startsWith(Naming.SOFTWARE_TAG) == true) {
@@ -48,12 +48,12 @@ class PhotoProcessor(private val ctx: Context) {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, Naming.outputName(src.displayName, src.mime))
                 put(MediaStore.Images.Media.MIME_TYPE, outMime)
-                put(MediaStore.Images.Media.RELATIVE_PATH, Naming.OUTPUT_RELATIVE_PATH)
+                put(MediaStore.Images.Media.RELATIVE_PATH, Naming.relativePathFor(album))
                 put(MediaStore.Images.Media.IS_PENDING, 1)
                 if (src.dateTaken > 0) put(MediaStore.Images.Media.DATE_TAKEN, src.dateTaken)
             }
             val out = resolver.insert(MediaRepository.collection, values)
-                ?: return ProcessResult.Failure("Impossibile creare il file in DCIM/${Naming.OUTPUT_ALBUM}")
+                ?: return ProcessResult.Failure("Impossibile creare il file in DCIM/$album")
             try {
                 resolver.openOutputStream(out)!!.use { os ->
                     val fmt = if (outMime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG

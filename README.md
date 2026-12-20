@@ -8,7 +8,7 @@ Progettata per **Xiaomi 15T Pro / HyperOS** (Android 15+), funziona su Android 1
 
 1. Scatti con la fotocamera Xiaomi, oppure trasferisci le foto dalla reflex con l'app del produttore.
 2. Android registra la foto in MediaStore. DD Watermark se ne accorge (osservatore MediaStore + job di sistema di riserva).
-3. L'app crea una **copia** con il logo in `DCIM/DD Watermark/`, alla stessa risoluzione e con gli EXIF copiati. L'originale resta intatto.
+3. L'app crea una **copia** con il logo nell'album di destinazione (predefinito `DCIM/DD Watermark/`, nome modificabile nella scheda *Elabora*), alla stessa risoluzione e con gli EXIF copiati. L'originale resta intatto.
 4. Un registro interno impedisce di elaborare due volte la stessa foto.
 
 Tutto avviene offline: l'app non usa la rete.

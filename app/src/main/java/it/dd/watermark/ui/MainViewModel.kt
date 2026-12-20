@@ -46,6 +46,7 @@ data class UiState(
     val processedCount: Int = 0,
     val log: List<LogEntry> = emptyList(),
     val jpegQuality: Int = 95,
+    val outputAlbum: String = "",
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val message: String? = null,
 )
@@ -56,7 +57,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProcessedStore.get(ctx)
     private val _ui = MutableStateFlow(
         UiState(config = prefs.config, monitoring = prefs.monitoringEnabled, sources = prefs.sourceBuckets,
-            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode)
+            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode, outputAlbum = prefs.outputAlbum)
     )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
     private var hasMediaPermission = false
@@ -219,6 +220,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         WatermarkEngine.notifyChanged()
         refreshAlbums()
         toast("Storico azzerato: le foto potranno essere rielaborate")
+    }
+
+    fun setOutputAlbum(name: String) {
+        prefs.outputAlbum = name
+        _ui.update { it.copy(outputAlbum = prefs.outputAlbum) }
+        toast("Le nuove copie andranno nell'album \"${prefs.outputAlbum}\" (DCIM/${prefs.outputAlbum})")
+        refreshAlbums()
     }
 
     fun setQuality(q: Int) { prefs.jpegQuality = q; _ui.update { it.copy(jpegQuality = q) } }

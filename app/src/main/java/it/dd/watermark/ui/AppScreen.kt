@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
@@ -314,7 +315,7 @@ private fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedi
     val locationOk = remember(perm) { SystemHelpers.hasLocationAccess(ctx) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Section("Monitoraggio automatico",
-            "Ogni nuova foto negli album selezionati viene copiata con il logo in DCIM/DD Watermark. L'originale non viene toccato.") {
+            "Ogni nuova foto negli album selezionati viene copiata con il logo nell'album \"${ui.outputAlbum}\". L'originale non viene toccato.") {
             val canEnable = hasMedia && ui.logo != null && ui.sources.isNotEmpty()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (ui.monitoring) "Attivo" else "Disattivato", Modifier.weight(1f))
@@ -395,6 +396,20 @@ private fun StepRow(label: String, ok: Boolean?, onOpen: () -> Unit) {
 // ---------------------------------------------------------------- Elabora
 
 @Composable
+private fun OutputAlbumSection(current: String, onSave: (String) -> Unit) {
+    var text by rememberSaveable(current) { mutableStateOf(current) }
+    Section("Album di destinazione",
+        "Le copie con il logo vengono salvate in DCIM/$current e compaiono nella Galleria come album \"$current\". " +
+            "L'album viene creato con la prima foto elaborata.") {
+        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true,
+            label = { Text("Nome album") }, modifier = Modifier.fillMaxWidth())
+        Button(enabled = text.trim().isNotEmpty() && text.trim() != current, onClick = { onSave(text) }) {
+            Text("Usa questo album")
+        }
+    }
+}
+
+@Composable
 private fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedia: Boolean) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         vm.processUris(uris)
@@ -410,7 +425,8 @@ private fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMed
             Text("${engine.done + 1} di ${engine.total} · ${engine.current ?: ""}", style = MaterialTheme.typography.bodySmall)
         }
         if (ui.logo == null) Hint("Importa prima il logo nella scheda Watermark.")
-        Section("Foto esistenti", "Le copie con logo finiscono in DCIM/DD Watermark. Le foto già elaborate vengono saltate.") {
+        OutputAlbumSection(ui.outputAlbum, vm::setOutputAlbum)
+        Section("Foto esistenti", "Le copie con logo finiscono nell'album \"${ui.outputAlbum}\". Le foto già elaborate vengono saltate.") {
             Button(enabled = canRun, onClick = {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }) { Text("Seleziona foto…") }

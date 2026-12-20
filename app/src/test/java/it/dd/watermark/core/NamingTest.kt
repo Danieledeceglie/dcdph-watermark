@@ -28,10 +28,20 @@ class NamingTest {
     }
 
     @Test fun ownOutputDetection() {
-        assertTrue(Naming.isOwnOutput("DCIM/DD Watermark/"))
-        assertTrue(Naming.isOwnOutput("dcim/dd watermark"))
-        assertFalse(Naming.isOwnOutput("DCIM/Camera/"))
-        assertFalse(Naming.isOwnOutput(null))
+        val own = setOf("DD Watermark", "DanieledeCeglie")
+        assertTrue(Naming.isOwnOutput("DCIM/DD Watermark/", own))
+        assertTrue(Naming.isOwnOutput("dcim/danieledeceglie", own))
+        assertFalse(Naming.isOwnOutput("DCIM/Camera/", own))
+        assertFalse(Naming.isOwnOutput(null, own))
+    }
+
+    @Test fun albumNameSanitizing() {
+        assertEquals("DanieledeCeglie", Naming.sanitizeAlbum("  DanieledeCeglie  "))
+        assertEquals("Foto Instagram", Naming.sanitizeAlbum("Foto/Instagram"))
+        assertEquals("A B", Naming.sanitizeAlbum("A:*?  B"))
+        assertEquals(Naming.DEFAULT_ALBUM, Naming.sanitizeAlbum("  /// "))
+        assertEquals(Naming.DEFAULT_ALBUM, Naming.sanitizeAlbum(null))
+        assertEquals("DCIM/Viaggi 2026/", Naming.relativePathFor("Viaggi 2026"))
     }
 
     @Test fun sourceKey_isStableAndDistinct() {

@@ -93,15 +93,17 @@ object WatermarkEngine {
         val processor = PhotoProcessor(ctx)
         val cfg = prefs.config
         val quality = prefs.jpegQuality
+        val album = prefs.outputAlbum
+        val own = prefs.outputAlbums
         var ok = 0
         _state.update { it.copy(running = true, done = 0, total = items.size) }
         try {
             items.forEachIndexed { index, img ->
                 _state.update { it.copy(current = img.displayName, done = index) }
-                if (!Naming.isSupportedMime(img.mime) || Naming.isOwnOutput(img.relativePath)) return@forEachIndexed
+                if (!Naming.isSupportedMime(img.mime) || Naming.isOwnOutput(img.relativePath, own)) return@forEachIndexed
                 if (!store.tryClaim(img.key, img.displayName)) return@forEachIndexed
                 val result = try {
-                    processor.process(img, cfg, logo, quality)
+                    processor.process(img, cfg, logo, quality, album)
                 } catch (t: Throwable) {
                     ProcessResult.Failure(t.message ?: t.javaClass.simpleName)
                 }

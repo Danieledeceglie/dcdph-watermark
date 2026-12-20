@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import it.dd.watermark.core.Naming
+import it.dd.watermark.data.Prefs
 
 data class MediaImage(
     val id: Long,
@@ -41,6 +42,7 @@ object MediaRepository {
     fun albums(ctx: Context): List<Album> {
         data class Acc(val name: String, val path: String, var count: Int, var latest: Uri?, var latestAdded: Long)
         val map = LinkedHashMap<String, Acc>()
+        val own = Prefs(ctx).outputAlbums
         ctx.contentResolver.query(
             collection,
             arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.BUCKET_ID,
@@ -50,7 +52,7 @@ object MediaRepository {
         )?.use { c ->
             while (c.moveToNext()) {
                 val path = c.getString(3) ?: ""
-                if (Naming.isOwnOutput(path)) continue
+                if (Naming.isOwnOutput(path, own)) continue
                 val bucket = c.getLong(1).toString()
                 val added = c.getLong(4)
                 val acc = map.getOrPut(bucket) { Acc(c.getString(2) ?: path.trim('/'), path, 0, null, -1) }
@@ -75,7 +77,7 @@ object MediaRepository {
             args += addedAfterSec.toString()
         }
         return query(ctx, sel.toString(), args.toTypedArray(), "${MediaStore.Images.Media.DATE_ADDED} ASC")
-            .filter { !Naming.isOwnOutput(it.relativePath) }
+            .filter { !Naming.isOwnOutput(it.relativePath, Prefs(ctx).outputAlbums) }
     }
 
     fun byId(ctx: Context, id: Long): MediaImage? =
