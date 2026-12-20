@@ -1,0 +1,227 @@
+package it.dd.watermark.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import it.dd.watermark.core.WatermarkConfig
+import it.dd.watermark.core.WatermarkEngine
+import it.dd.watermark.data.LogEntry
+import it.dd.watermark.data.Prefs
+import it.dd.watermark.data.ProcessedStore
+import it.dd.watermark.data.ThemeMode
+import it.dd.watermark.media.Album
+import it.dd.watermark.media.MediaRepository
+import it.dd.watermark.service.MonitorService
+import it.dd.watermark.service.ScanWorkers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.max
+
+data class AlbumUi(val album: Album, val pending: Int)
+
+data class LogoItem(val name: String, val thumb: ImageBitmap, val hasAlpha: Boolean, val width: Int, val height: Int)
+
+data class UiState(
+    val config: WatermarkConfig = WatermarkConfig(),
+    val logo: ImageBitmap? = null,
+    val logoHasAlpha: Boolean = true,
+    val logos: List<LogoItem> = emptyList(),
+    val activeLogo: String? = null,
+    val preview: ImageBitmap? = null,
+    val monitoring: Boolean = false,
+    val sources: Set<String> = emptySet(),
+    val albums: List<AlbumUi> = emptyList(),
+    val processedCount: Int = 0,
+    val log: List<LogEntry> = emptyList(),
+    val jpegQuality: Int = 95,
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val message: String? = null,
+)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val ctx = app.applicationContext
+    private val prefs = Prefs(ctx)
+    private val store = ProcessedStore.get(ctx)
+    private val _ui = MutableStateFlow(
+        UiState(config = prefs.config, monitoring = prefs.monitoringEnabled, sources = prefs.sourceBuckets,
+            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode)
+    )
+    val ui: StateFlow<UiState> = _ui.asStateFlow()
+    private var hasMediaPermission = false
+
+    init {
+        viewModelScope.launch { loadLogo() }
+        viewModelScope.launch {
+            WatermarkEngine.state.distinctUntilChangedBy { it.revision }.collect { refreshStats() }
+        }
+    }
+
+    fun onPermissionsChanged(granted: Boolean) {
+        hasMediaPermission = granted
+        if (granted) refreshAlbums()
+    }
+
+    fun refreshAlbums() = viewModelScope.launch {
+        if (!hasMediaPermission) return@launch
+        val (albums, firstInit) = withContext(Dispatchers.IO) {
+            val list = MediaRepository.albums(ctx)
+            val done = store.doneKeys()
+            var init = false
+            if (!prefs.bucketsInitialized) {
+                // Prima esecuzione: seleziona automaticamente l'album della fotocamera (DCIM/Camera).
+                prefs.sourceBuckets = list.filter { it.relativePath.startsWith("DCIM/Camera", true) }.map { it.bucketId }.toSet()
+                prefs.bucketsInitialized = true
+                init = true
+            }
+            list.map { a ->
+                val pending = MediaRepository.images(ctx, setOf(a.bucketId)).count { it.key !in done }
+                AlbumUi(a, pending)
+            } to init
+        }
+        _ui.update { it.copy(albums = albums, sources = prefs.sourceBuckets) }
+        if (firstInit || _ui.value.preview == null) loadLatestPreview()
+    }
+
+    private fun refreshStats() = viewModelScope.launch {
+        val (count, log) = withContext(Dispatchers.IO) { store.countDone() to store.recent() }
+        _ui.update { it.copy(processedCount = count, log = log) }
+    }
+
+    fun updateConfig(cfg: WatermarkConfig) {
+        prefs.config = cfg
+        _ui.update { it.copy(config = cfg) }
+    }
+
+    fun importLogo(uri: Uri) = viewModelScope.launch {
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                check(opts.outWidth > 0) { "file non leggibile come immagine" }
+                val raw = queryName(uri)?.substringBeforeLast('.') ?: "logo"
+                val base = raw.replace(Regex("[^A-Za-z0-9 _.-]"), "_").take(40).ifBlank { "logo" }
+                var name = "$base.png"
+                var i = 2
+                while (java.io.File(prefs.logosDir, name).exists()) name = "$base ${i++}.png"
+                java.io.File(prefs.logosDir, name).writeBytes(bytes)
+                prefs.activeLogo = name
+                name
+            }
+        }
+        loadLogo()
+        val err = result.exceptionOrNull()?.message
+        toast(err?.let { "Logo non importato: $it" }
+            ?: if (_ui.value.logoHasAlpha) "Logo importato e selezionato"
+            else "Logo importato, ma non ha trasparenza: comparirà con sfondo pieno")
+    }
+
+    fun selectLogo(name: String) = viewModelScope.launch {
+        prefs.activeLogo = name
+        loadLogo()
+    }
+
+    fun deleteLogo(name: String) = viewModelScope.launch {
+        withContext(Dispatchers.IO) { java.io.File(prefs.logosDir, name).delete() }
+        if (prefs.activeLogo == name) prefs.activeLogo = prefs.logoNames().firstOrNull()
+        loadLogo()
+    }
+
+    private fun queryName(uri: Uri): String? = runCatching {
+        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
+
+    private suspend fun loadLogo() {
+        val items = withContext(Dispatchers.IO) {
+            prefs.logoNames().mapNotNull { n ->
+                val f = java.io.File(prefs.logosDir, n)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.path, bounds)
+                decodeScaled(Uri.fromFile(f), 800)?.let { LogoItem(n, it.asImageBitmap(), it.hasAlpha(), bounds.outWidth, bounds.outHeight) }
+            }
+        }
+        val active = items.firstOrNull { it.name == prefs.activeLogo }
+        _ui.update { it.copy(logos = items, activeLogo = active?.name, logo = active?.thumb, logoHasAlpha = active?.hasAlpha ?: true) }
+    }
+
+    fun setPreviewPhoto(uri: Uri) = viewModelScope.launch {
+        val bmp = withContext(Dispatchers.IO) { decodeScaled(uri, 1600) }
+        _ui.update { it.copy(preview = bmp?.asImageBitmap()) }
+    }
+
+    private fun loadLatestPreview() {
+        val latest = _ui.value.albums.firstOrNull { it.album.bucketId in prefs.sourceBuckets }?.album?.latest
+            ?: _ui.value.albums.firstOrNull()?.album?.latest
+        latest?.let { setPreviewPhoto(it) }
+    }
+
+    private fun decodeScaled(uri: Uri, maxSide: Int): Bitmap? = runCatching {
+        val src = if (uri.scheme == "file") ImageDecoder.createSource(java.io.File(uri.path!!))
+        else ImageDecoder.createSource(ctx.contentResolver, uri)
+        ImageDecoder.decodeBitmap(src) { d, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            val scale = max(w, h).toFloat() / maxSide
+            if (scale > 1f) d.setTargetSize((w / scale).toInt().coerceAtLeast(1), (h / scale).toInt().coerceAtLeast(1))
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+    }.getOrNull()
+
+    fun toggleSource(bucketId: String) {
+        val s = prefs.sourceBuckets.toMutableSet()
+        if (!s.add(bucketId)) s.remove(bucketId)
+        prefs.sourceBuckets = s
+        _ui.update { it.copy(sources = s) }
+    }
+
+    /** @return false se il servizio non è stato avviato (es. avvio negato dal sistema). */
+    fun setMonitoring(enabled: Boolean): Boolean {
+        prefs.monitoringEnabled = enabled
+        _ui.update { it.copy(monitoring = enabled) }
+        return if (enabled) {
+            // Si parte da adesso: le foto esistenti si elaborano dalla scheda "Elabora".
+            prefs.lastScanSeconds = System.currentTimeMillis() / 1000
+            ScanWorkers.schedule(ctx)
+            MonitorService.start(ctx)
+        } else {
+            ScanWorkers.cancel(ctx)
+            MonitorService.stop(ctx)
+            true
+        }
+    }
+
+    fun processUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        MonitorService.batchUris(ctx, uris)
+        toast("Elaborazione di ${uris.size} foto avviata")
+    }
+
+    fun processAlbum(bucketId: String) {
+        MonitorService.batchAlbums(ctx, setOf(bucketId))
+        toast("Elaborazione album avviata")
+    }
+
+    fun clearHistory() = viewModelScope.launch {
+        withContext(Dispatchers.IO) { store.clear() }
+        WatermarkEngine.notifyChanged()
+        refreshAlbums()
+        toast("Storico azzerato: le foto potranno essere rielaborate")
+    }
+
+    fun setQuality(q: Int) { prefs.jpegQuality = q; _ui.update { it.copy(jpegQuality = q) } }
+    fun setTheme(t: ThemeMode) { prefs.themeMode = t; _ui.update { it.copy(theme = t) } }
+    fun toast(msg: String?) = _ui.update { it.copy(message = msg) }
+}

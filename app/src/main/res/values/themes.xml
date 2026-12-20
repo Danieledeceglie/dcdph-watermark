@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.DDWatermark" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFDF8F3</item>
+    </style>
+</resources>

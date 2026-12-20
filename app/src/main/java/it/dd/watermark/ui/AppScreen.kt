@@ -1,0 +1,452 @@
+package it.dd.watermark.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import it.dd.watermark.core.Anchor
+import it.dd.watermark.core.EngineState
+import it.dd.watermark.core.WatermarkConfig
+import it.dd.watermark.core.WatermarkEngine
+import it.dd.watermark.core.WatermarkGeometry
+import it.dd.watermark.data.ThemeMode
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+
+private enum class Tab(val label: String) { WATERMARK("Watermark"), AUTO("Automatico"), BATCH("Elabora") }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppScreen(vm: MainViewModel, ui: UiState) {
+    val ctx = LocalContext.current
+    var tab by rememberSaveable { mutableStateOf(Tab.WATERMARK) }
+    val engine by WatermarkEngine.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    var perm by remember { mutableIntStateOf(0) } // forza la rilettura dei permessi
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { perm++ }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { perm++ }
+    LaunchedEffect(perm) { vm.onPermissionsChanged(SystemHelpers.hasFullMediaAccess(ctx)) }
+    LaunchedEffect(Unit) {
+        if (!SystemHelpers.hasFullMediaAccess(ctx)) permLauncher.launch(SystemHelpers.requestedPermissions())
+    }
+    LaunchedEffect(ui.message) {
+        ui.message?.let { snackbar.showSnackbar(it); vm.toast(null) }
+    }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("DD Watermark", fontWeight = FontWeight.SemiBold) }) },
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            NavigationBar {
+                Tab.entries.forEach { t ->
+                    NavigationBarItem(
+                        selected = tab == t, onClick = { tab = t }, label = { Text(t.label) },
+                        icon = {
+                            Icon(when (t) {
+                                Tab.WATERMARK -> Icons.Default.Edit
+                                Tab.AUTO -> Icons.Default.Refresh
+                                Tab.BATCH -> Icons.Default.Build
+                            }, contentDescription = null)
+                        })
+                }
+            }
+        }
+    ) { pad ->
+        val hasMedia = remember(perm) { SystemHelpers.hasFullMediaAccess(ctx) }
+        val partial = remember(perm) { SystemHelpers.hasPartialAccess(ctx) }
+        LazyColumn(
+            Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (!hasMedia) item {
+                PermissionCard(partial,
+                    onRequest = { permLauncher.launch(SystemHelpers.requestedPermissions()) },
+                    onSettings = { ctx.startActivity(SystemHelpers.appDetails(ctx)) })
+            }
+            when (tab) {
+                Tab.WATERMARK -> item { WatermarkTab(vm, ui) }
+                Tab.AUTO -> item { AutoTab(vm, ui, engine, hasMedia, perm) }
+                Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PermissionCard(partial: Boolean, onRequest: () -> Unit, onSettings: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Accesso alle foto necessario", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (partial) "Hai concesso l'accesso solo ad alcune foto. Per rilevare automaticamente i nuovi scatti scegli \"Consenti tutto\"."
+                else "Senza il permesso Foto l'app non può vedere i nuovi scatti né salvare le copie con logo.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onRequest) { Text("Concedi") }
+                OutlinedButton(onClick = onSettings) { Text("Impostazioni app") }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Watermark
+
+@Composable
+private fun WatermarkTab(vm: MainViewModel, ui: UiState) {
+    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let(vm::importLogo)
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        uri?.let(vm::setPreviewPhoto)
+    }
+    val cfg = ui.config
+    var confirmDelete by remember { mutableStateOf<String?>(null) }
+    confirmDelete?.let { name ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Eliminare il logo?") },
+            text = { Text("\"${name.removeSuffix(".png")}\" verrà rimosso dalla libreria dell'app. Le foto già elaborate non cambiano.") },
+            confirmButton = { TextButton(onClick = { vm.deleteLogo(name); confirmDelete = null }) { Text("Elimina") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Annulla") } }
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Section("Loghi", "PNG con sfondo trasparente, applicato alla risoluzione originale. Tocca un logo per usarlo.") {
+            if (ui.logos.isEmpty()) Text("Nessun logo nella libreria.", style = MaterialTheme.typography.bodySmall)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(ui.logos, key = { it.name }) { item ->
+                    val selected = item.name == ui.activeLogo
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
+                        Box(
+                            Modifier.size(88.dp).clip(RoundedCornerShape(8.dp)).background(Checker)
+                                .border(if (selected) 3.dp else 0.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    RoundedCornerShape(8.dp))
+                                .clickable { vm.selectLogo(item.name) },
+                            contentAlignment = Alignment.Center
+                        ) { Image(item.thumb, contentDescription = item.name, Modifier.padding(6.dp).fillMaxSize()) }
+                        Text(item.name.removeSuffix(".png"), style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${item.width}×${item.height}", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (ui.logo != null && !ui.logoHasAlpha) Text("Attenzione: il logo selezionato non ha trasparenza",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { logoPicker.launch(arrayOf("image/png")) }) { Text("Importa PNG") }
+                ui.activeLogo?.let { active ->
+                    OutlinedButton(onClick = { confirmDelete = active }) { Text("Elimina selezionato") }
+                }
+            }
+        }
+        Section("Anteprima") {
+            WatermarkPreview(ui.preview, ui.logo, cfg)
+            OutlinedButton(onClick = {
+                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }) { Text("Scegli foto di anteprima") }
+        }
+        Section("Posizione") {
+            val glyphs = listOf("↖", "↑", "↗", "←", "•", "→", "↙", "↓", "↘")
+            Anchor.entries.chunked(3).forEachIndexed { row, anchors ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    anchors.forEachIndexed { col, a ->
+                        FilterChip(
+                            selected = cfg.anchor == a,
+                            onClick = { vm.updateConfig(cfg.copy(anchor = a)) },
+                            label = { Text(glyphs[row * 3 + col], Modifier.width(28.dp)) }
+                        )
+                    }
+                }
+            }
+            Text(cfg.anchor.label, style = MaterialTheme.typography.bodySmall)
+        }
+        Section("Dimensione, opacità e margine") {
+            LabeledSlider("Dimensione", "${cfg.sizePercent.roundToInt()}% del lato corto", cfg.sizePercent,
+                WatermarkConfig.MIN_SIZE..WatermarkConfig.MAX_SIZE) { vm.updateConfig(cfg.copy(sizePercent = it)) }
+            LabeledSlider("Opacità", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0.05f..1f) {
+                vm.updateConfig(cfg.copy(opacity = it))
+            }
+            LabeledSlider("Margine", "${"%.1f".format(cfg.marginPercent)}%", cfg.marginPercent,
+                0f..WatermarkConfig.MAX_MARGIN) { vm.updateConfig(cfg.copy(marginPercent = it)) }
+        }
+    }
+}
+
+private val Checker = Brush.linearGradient(listOf(Color(0xFFE8E8E8), Color(0xFFBDBDBD)))
+
+@Composable
+private fun LabeledSlider(label: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(value = v, onValueChange = onChange, valueRange = range)
+    }
+}
+
+/** Anteprima in tempo reale: usa lo stesso calcolo geometrico dell'elaborazione a piena risoluzione. */
+@Composable
+private fun WatermarkPreview(base: ImageBitmap?, logo: ImageBitmap?, cfg: WatermarkConfig) {
+    val ratio = base?.let { it.width.toFloat() / it.height } ?: (4f / 3f)
+    Canvas(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp))) {
+        val w = size.width.roundToInt().coerceAtLeast(1)
+        val h = size.height.roundToInt().coerceAtLeast(1)
+        if (base != null) {
+            drawImage(base, dstSize = IntSize(w, h), filterQuality = FilterQuality.Medium)
+        } else {
+            drawRect(Brush.linearGradient(listOf(Color(0xFF4E6175), Color(0xFFD8A878))))
+        }
+        if (logo != null) {
+            val imgW = base?.width ?: 4000
+            val imgH = base?.height ?: 3000
+            val r = WatermarkGeometry.compute(imgW, imgH, logo.width, logo.height, cfg)
+            val s = size.width / imgW
+            drawImage(
+                logo,
+                dstOffset = IntOffset((r.left * s).roundToInt(), (r.top * s).roundToInt()),
+                dstSize = IntSize((r.width * s).roundToInt().coerceAtLeast(1), (r.height * s).roundToInt().coerceAtLeast(1)),
+                alpha = cfg.opacity,
+                filterQuality = FilterQuality.High
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Automatico
+
+@Composable
+private fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedia: Boolean, perm: Int) {
+    val ctx = LocalContext.current
+    val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
+    val notifOk = remember(perm) { SystemHelpers.hasNotifications(ctx) }
+    val locationOk = remember(perm) { SystemHelpers.hasLocationAccess(ctx) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Section("Monitoraggio automatico",
+            "Ogni nuova foto negli album selezionati viene copiata con il logo in DCIM/DD Watermark. L'originale non viene toccato.") {
+            val canEnable = hasMedia && ui.logo != null && ui.sources.isNotEmpty()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (ui.monitoring) "Attivo" else "Disattivato", Modifier.weight(1f))
+                Switch(checked = ui.monitoring, enabled = ui.monitoring || canEnable, onCheckedChange = {
+                    if (!vm.setMonitoring(it)) vm.toast("Android ha impedito l'avvio del servizio: riapri l'app e riprova")
+                })
+            }
+            when {
+                ui.logo == null -> Hint("Importa prima il logo nella scheda Watermark.")
+                ui.sources.isEmpty() -> Hint("Seleziona almeno un album sorgente qui sotto.")
+                !notifOk -> Hint("Notifiche disattivate: il servizio funziona, ma Android nasconde la notifica di stato.")
+            }
+            if (!locationOk && hasMedia) Hint("Permesso \"Posizione nei contenuti multimediali\" negato: le copie non conterranno le coordinate GPS.")
+            engine.lastMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+
+        Section("Album sorgente",
+            "Fotocamera Xiaomi: \"Camera\" (DCIM/Camera). Reflex: seleziona la cartella in cui l'app del produttore " +
+                "salva le foto trasferite (es. SnapBridge, Canon Camera Connect, Imaging Edge, Lumix Sync). " +
+                "L'album compare dopo il primo trasferimento.") {
+            if (ui.albums.isEmpty()) Text(if (hasMedia) "Nessun album trovato." else "Concedi l'accesso alle foto.",
+                style = MaterialTheme.typography.bodySmall)
+            ui.albums.forEach { a ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = a.album.bucketId in ui.sources, onCheckedChange = { vm.toggleSource(a.album.bucketId) })
+                    Column(Modifier.weight(1f)) {
+                        Text(a.album.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${a.album.relativePath} · ${a.album.count} foto", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            TextButton(onClick = { vm.refreshAlbums() }) { Text("Aggiorna elenco") }
+        }
+
+        Section("Configurazione HyperOS",
+            "HyperOS chiude in modo aggressivo le app in background. Per un monitoraggio affidabile completa tutti i passaggi.") {
+            StepRow("1. Batteria: nessuna restrizione", batteryOk) {
+                if (SystemHelpers.isXiaomi()) SystemHelpers.openXiaomiBatterySaver(ctx) else SystemHelpers.requestIgnoreBattery(ctx)
+            }
+            if (!batteryOk) TextButton(onClick = { SystemHelpers.requestIgnoreBattery(ctx) }) {
+                Text("Escludi dall'ottimizzazione batteria Android")
+            }
+            StepRow("2. Avvio automatico", null) { SystemHelpers.openAutostart(ctx) }
+            StepRow("3. Notifiche consentite", notifOk) { ctx.startActivity(SystemHelpers.appDetails(ctx)) }
+            Text("4. Apri le app recenti, tieni premuta la scheda di DD Watermark e tocca il lucchetto.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
+
+        Section("Impostazioni") {
+            LabeledSlider("Qualità JPEG", "${ui.jpegQuality}", ui.jpegQuality.toFloat(), 80f..100f) { vm.setQuality(it.roundToInt()) }
+            Text("Tema", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.entries.forEach { t ->
+                    FilterChip(selected = ui.theme == t, onClick = { vm.setTheme(t) }, label = { Text(t.label) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hint(text: String) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+
+@Composable
+private fun StepRow(label: String, ok: Boolean?, onOpen: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            (when (ok) { true -> "✓ "; false -> "✗ "; null -> "" }) + label,
+            Modifier.weight(1f),
+            color = when (ok) { true -> MaterialTheme.colorScheme.primary; false -> MaterialTheme.colorScheme.error; null -> Color.Unspecified }
+        )
+        FilledTonalButton(onClick = onOpen) { Text("Apri") }
+    }
+}
+
+// ---------------------------------------------------------------- Elabora
+
+@Composable
+private fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedia: Boolean) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        vm.processUris(uris)
+    }
+    var confirmClear by remember { mutableStateOf(false) }
+    val canRun = ui.logo != null && !engine.running
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (engine.running) Section("Elaborazione in corso") {
+            LinearProgressIndicator(
+                progress = { if (engine.total == 0) 0f else engine.done.toFloat() / engine.total },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("${engine.done + 1} di ${engine.total} · ${engine.current ?: ""}", style = MaterialTheme.typography.bodySmall)
+        }
+        if (ui.logo == null) Hint("Importa prima il logo nella scheda Watermark.")
+        Section("Foto esistenti", "Le copie con logo finiscono in DCIM/DD Watermark. Le foto già elaborate vengono saltate.") {
+            Button(enabled = canRun, onClick = {
+                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }) { Text("Seleziona foto…") }
+        }
+        Section("Interi album") {
+            if (!hasMedia) Text("Concedi l'accesso alle foto.", style = MaterialTheme.typography.bodySmall)
+            ui.albums.forEach { a ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(a.album.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${a.pending} da elaborare su ${a.album.count}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    FilledTonalButton(enabled = canRun && a.pending > 0, onClick = { vm.processAlbum(a.album.bucketId) }) {
+                        Text("Elabora")
+                    }
+                }
+            }
+        }
+        Section("Storico", "${ui.processedCount} foto elaborate") {
+            val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+            ui.log.take(15).forEach { e ->
+                Text("${if (e.ok) "✓" else "✗"} ${e.name} · ${fmt.format(Date(e.at))}" + (e.message?.let { " – $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (e.ok) Color.Unspecified else MaterialTheme.colorScheme.error)
+            }
+            HorizontalDivider()
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = { confirmClear = true }) { Text("Azzera storico duplicati") }
+        }
+    }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Azzerare lo storico?") },
+        text = { Text("Le foto già elaborate potranno essere elaborate di nuovo, creando altre copie. Le copie esistenti non vengono cancellate.") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearHistory() }) { Text("Azzera") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Annulla") } }
+    )
+}
