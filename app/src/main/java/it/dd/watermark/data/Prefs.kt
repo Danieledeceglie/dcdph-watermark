@@ -3,6 +3,7 @@ package it.dd.watermark.data
 import android.content.Context
 import it.dd.watermark.core.Anchor
 import it.dd.watermark.core.LogoColor
+import it.dd.watermark.core.Placement
 import it.dd.watermark.core.Naming
 import it.dd.watermark.core.WatermarkConfig
 import java.io.File
@@ -36,11 +37,16 @@ class Prefs(context: Context) {
             sizePercent = sp.getFloat("size", 20f),
             opacity = sp.getFloat("opacity", 0.85f),
             marginPercent = sp.getFloat("margin", 3f),
+            placement = runCatching { Placement.valueOf(sp.getString("placement", null)!!) }.getOrDefault(Placement.SINGLE),
+            patternSizePercent = sp.getFloat("pattern_size", 12f),
+            density = sp.getInt("density", 3),
             color = runCatching { LogoColor.valueOf(sp.getString("logo_color", null)!!) }.getOrDefault(LogoColor.AUTO),
         )
         set(v) {
             sp.edit().putString("anchor", v.anchor.name).putFloat("size", v.sizePercent)
-                .putFloat("opacity", v.opacity).putFloat("margin", v.marginPercent).putString("logo_color", v.color.name).apply()
+                .putFloat("opacity", v.opacity).putFloat("margin", v.marginPercent).putString("logo_color", v.color.name)
+                .putString("placement", v.placement.name).putFloat("pattern_size", v.patternSizePercent)
+                .putInt("density", v.density).apply()
         }
 
     var monitoringEnabled: Boolean

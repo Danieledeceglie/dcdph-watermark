@@ -71,6 +71,8 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -88,6 +90,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.dd.watermark.core.AdaptiveTone
 import it.dd.watermark.core.Anchor
 import it.dd.watermark.core.LogoColor
+import it.dd.watermark.core.PatternGeometry
+import it.dd.watermark.core.Placement
 import it.dd.watermark.core.ToneSampler
 import it.dd.watermark.core.EngineState
 import it.dd.watermark.core.WatermarkConfig
@@ -279,6 +283,28 @@ private fun WatermarkTab(vm: MainViewModel, ui: UiState) {
                 }
             }
         }
+        Section("Modalità", if (cfg.placement == Placement.PATTERN)
+            "Il logo viene ripetuto su tutta la foto con posizioni e rotazioni casuali, diverse per ogni foto." else null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Placement.entries.forEach { p ->
+                    FilterChip(selected = cfg.placement == p, onClick = { vm.updateConfig(cfg.copy(placement = p)) },
+                        label = { Text(p.label) })
+                }
+            }
+        }
+        if (cfg.placement == Placement.PATTERN) {
+            Section("Motivo") {
+                LabeledSlider("Dimensione di ogni logo", "${cfg.patternSizePercent.roundToInt()}%", cfg.patternSizePercent,
+                    PatternGeometry.MIN_SIZE..PatternGeometry.MAX_SIZE) { vm.updateConfig(cfg.copy(patternSizePercent = it)) }
+                LabeledSlider("Densità", listOf("Rada", "Bassa", "Media", "Alta", "Fitta")[cfg.density.coerceIn(1, 5) - 1],
+                    cfg.density.toFloat(), 1f..5f, steps = 3) { vm.updateConfig(cfg.copy(density = it.roundToInt())) }
+                LabeledSlider("Opacità", "${(cfg.opacity * 100).roundToInt()}%", cfg.opacity, 0.05f..1f) {
+                    vm.updateConfig(cfg.copy(opacity = it))
+                }
+                Text("Suggerimento: per il motivo un'opacità tra 20% e 40% protegge la foto senza coprirla.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
         Section("Posizione", cfg.anchor.label) {
             AnchorPicker(cfg.anchor) { vm.updateConfig(cfg.copy(anchor = it)) }
         }
@@ -290,6 +316,7 @@ private fun WatermarkTab(vm: MainViewModel, ui: UiState) {
             }
             LabeledSlider("Margine", "${"%.1f".format(cfg.marginPercent)}%", cfg.marginPercent,
                 0f..WatermarkConfig.MAX_MARGIN) { vm.updateConfig(cfg.copy(marginPercent = it)) }
+        }
         }
     }
 }
@@ -327,15 +354,17 @@ private fun AnchorPicker(selected: Anchor, onSelect: (Anchor) -> Unit) {
 private val Checker = Brush.linearGradient(listOf(Color(0xFFE8E8E8), Color(0xFFBDBDBD)))
 
 @Composable
-private fun LabeledSlider(label: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+private fun LabeledSlider(label: String, value: String, v: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, onChange: (Float) -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
             Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         }
-        Slider(value = v, onValueChange = onChange, valueRange = range)
+        Slider(value = v, onValueChange = onChange, valueRange = range, steps = steps)
     }
 }
+
+private const val PREVIEW_SEED = 2026L
 
 /** Anteprima in tempo reale: usa lo stesso calcolo geometrico dell'elaborazione a piena risoluzione. */
 @Composable
@@ -352,9 +381,28 @@ private fun WatermarkPreview(base: ImageBitmap?, logo: ImageBitmap?, cfg: Waterm
         if (logo != null) {
             val imgW = base?.width ?: 4000
             val imgH = base?.height ?: 3000
-            val r = WatermarkGeometry.compute(imgW, imgH, logo.width, logo.height, cfg)
             val s = size.width / imgW
-            val tint = if (base != null) ToneSampler.tintFor(base.asAndroidBitmap(), logo.asAndroidBitmap(), r, cfg.color)
+            val baseBmp = base?.asAndroidBitmap()
+            val logoBmp = logo.asAndroidBitmap()
+            if (cfg.placement == Placement.PATTERN) {
+                PatternGeometry.compute(imgW, imgH, logo.width, logo.height, cfg, PREVIEW_SEED).forEach { st ->
+                    val t = if (baseBmp != null) ToneSampler.tintFor(baseBmp, logoBmp, st.box(), cfg.color, grid = 8)
+                    else AdaptiveTone.tint(cfg.color, null)
+                    rotate(st.rotation, pivot = Offset(st.cx * s, st.cy * s)) {
+                        drawImage(
+                            logo,
+                            dstOffset = IntOffset(((st.cx - st.width / 2) * s).roundToInt(), ((st.cy - st.height / 2) * s).roundToInt()),
+                            dstSize = IntSize((st.width * s).roundToInt().coerceAtLeast(1), (st.height * s).roundToInt().coerceAtLeast(1)),
+                            alpha = cfg.opacity,
+                            colorFilter = t?.let { ColorFilter.tint(Color(it), BlendMode.SrcIn) },
+                            filterQuality = FilterQuality.Medium
+                        )
+                    }
+                }
+                return@Canvas
+            }
+            val r = WatermarkGeometry.compute(imgW, imgH, logo.width, logo.height, cfg)
+            val tint = if (baseBmp != null) ToneSampler.tintFor(baseBmp, logoBmp, r, cfg.color)
             else AdaptiveTone.tint(cfg.color, null)
             drawImage(
                 logo,

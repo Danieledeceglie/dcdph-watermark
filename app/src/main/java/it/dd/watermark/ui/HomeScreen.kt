@@ -3,6 +3,23 @@ package it.dd.watermark.ui
 import android.content.Intent
 import android.net.Uri
 import android.util.Size
+import android.provider.ContactsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
+import it.dd.watermark.core.PhoneNumbers
+import it.dd.watermark.share.WhatsAppShare
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,6 +87,8 @@ internal fun HomeTab(
     val ctx = LocalContext.current
     val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
     val canEnable = hasMedia && ui.logo != null && ui.sources.isNotEmpty()
+    var sharing by remember { mutableStateOf<Uri?>(null) }
+    sharing?.let { uri -> ShareDialog(vm, uri, ui.tags[uri.toString()]) { sharing = null } }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         HeroCard(ui, engine, canEnable) { enable ->
@@ -82,17 +101,18 @@ internal fun HomeTab(
             StatTile("Destinazione", ui.outputAlbum, small = true)
         }
 
-        Section("Ultime foto con logo") {
+        Section("Ultime foto con logo", "Tocca una foto per taggare il soggetto e inviarla su WhatsApp.") {
             if (ui.recentOutputs.isEmpty()) {
                 Text("Le copie con il logo compariranno qui. Scatta una foto o elabora quelle esistenti.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ui.recentOutputs, key = { it.toString() }) { uri ->
-                        Thumb(uri) {
-                            runCatching {
-                                ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/*")
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                        Column(Modifier.width(104.dp)) {
+                            Thumb(uri, 104.dp) { sharing = uri }
+                            ui.tags[uri.toString()]?.first?.takeIf { it.isNotBlank() }?.let {
+                                Text("@ $it", style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -214,17 +234,79 @@ private fun CheckItem(label: String, ok: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Thumb(uri: Uri, onClick: () -> Unit) {
+private fun Thumb(uri: Uri, size: Dp, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val bmp by produceState<ImageBitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
+        val loaded = withContext(Dispatchers.IO) {
             runCatching { ctx.contentResolver.loadThumbnail(uri, Size(320, 320), null).asImageBitmap() }.getOrNull()
         }
+        value = loaded
     }
     Box(
-        Modifier.size(104.dp).clip(RoundedCornerShape(14.dp))
+        Modifier.size(size).clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick)
     ) {
         bmp?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
+}
+
+private fun defaultCaption(subject: String) =
+    "📷 Daniele de Ceglie" + (subject.trim().takeIf { it.isNotEmpty() }?.let { "\nEcco la tua foto, $it!" } ?: "")
+
+@Composable
+private fun ShareDialog(vm: MainViewModel, uri: Uri, existing: Pair<String, String?>?, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var subject by remember { mutableStateOf(existing?.first ?: "") }
+    var phone by remember { mutableStateOf(existing?.second ?: "") }
+    var customCaption by remember { mutableStateOf<String?>(null) }
+    val whatsapp = remember { WhatsAppShare.isAvailable(ctx) }
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        res.data?.data?.let { WhatsAppShare.readPickedPhone(ctx, it) }?.let { c ->
+            if (subject.isBlank()) subject = c.name ?: ""
+            phone = c.phone ?: ""
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tagga e invia") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Thumb(uri, 200.dp) {
+                    runCatching {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/*")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+                OutlinedTextField(subject, { subject = it }, label = { Text("Soggetto (nome)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(phone, { phone = it }, label = { Text("Numero WhatsApp (facoltativo)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = {
+                    runCatching {
+                        contactPicker.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+                    }
+                }) { Text("Scegli dalla rubrica") }
+                OutlinedTextField(customCaption ?: defaultCaption(subject), { customCaption = it },
+                    label = { Text("Messaggio") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                Text(
+                    if (!whatsapp) "WhatsApp non trovato: si aprirà la condivisione di sistema."
+                    else if (PhoneNumbers.forWhatsApp(phone) != null) "Si aprirà direttamente la chat di questo numero."
+                    else "Senza numero WhatsApp ti chiederà a chi inviarla.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                scope.launch {
+                    val intent = vm.tagAndShare(uri, subject, phone.ifBlank { null }, customCaption ?: defaultCaption(subject))
+                    runCatching { ctx.startActivity(intent) }
+                        .onFailure { vm.toast("Impossibile aprire WhatsApp") }
+                    onDismiss()
+                }
+            }) { Text(if (whatsapp) "Invia su WhatsApp" else "Condividi") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } }
+    )
 }

@@ -19,6 +19,7 @@ import it.dd.watermark.media.Album
 import it.dd.watermark.media.MediaRepository
 import it.dd.watermark.service.MonitorService
 import it.dd.watermark.service.ScanWorkers
+import it.dd.watermark.share.WhatsAppShare
 import it.dd.watermark.update.UpdateState
 import it.dd.watermark.update.UpdateWorker
 import it.dd.watermark.update.Updater
@@ -49,6 +50,7 @@ data class UiState(
     val albums: List<AlbumUi> = emptyList(),
     val processedCount: Int = 0,
     val recentOutputs: List<Uri> = emptyList(),
+    val tags: Map<String, Pair<String, String?>> = emptyMap(),
     val log: List<LogEntry> = emptyList(),
     val jpegQuality: Int = 95,
     val outputAlbum: String = "",
@@ -103,9 +105,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshStats() = viewModelScope.launch {
         val (count, log, recent) = withContext(Dispatchers.IO) {
-            Triple(store.countDone(), store.recent(), store.recentOutputs().map(Uri::parse))
+            Triple(store.countDone(), store.recent(), store.recentOutputs(30).map(Uri::parse))
         }
-        _ui.update { it.copy(processedCount = count, log = log, recentOutputs = recent) }
+        val tags = withContext(Dispatchers.IO) { store.tags() }
+        _ui.update { it.copy(processedCount = count, log = log, recentOutputs = recent, tags = tags) }
     }
 
     fun updateConfig(cfg: WatermarkConfig) {
@@ -255,6 +258,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(autoUpdate = v) }
         if (v) UpdateWorker.schedule(ctx)
         else WorkManager.getInstance(ctx).cancelUniqueWork("dcd_update_check")
+    }
+
+    /** Salva il soggetto (registro + EXIF) e restituisce l'intent per inviare la foto su WhatsApp. */
+    suspend fun tagAndShare(photo: Uri, subject: String, phone: String?, caption: String): android.content.Intent {
+        val s = subject.trim()
+        if (s.isNotEmpty()) withContext(Dispatchers.IO) {
+            store.setTag(photo.toString(), s, phone)
+            WhatsAppShare.writeSubject(ctx, photo, s)
+        }
+        refreshStats()
+        return WhatsAppShare.buildIntent(ctx, photo, caption, phone)
     }
 
     fun setQuality(q: Int) { prefs.jpegQuality = q; _ui.update { it.copy(jpegQuality = q) } }

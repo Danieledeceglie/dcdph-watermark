@@ -9,7 +9,7 @@ data class LogEntry(val name: String, val ok: Boolean, val message: String?, val
 
 /** Registro delle foto già elaborate: impedisce i duplicati anche tra servizio, worker e riavvii. */
 class ProcessedStore private constructor(ctx: Context) :
-    SQLiteOpenHelper(ctx, "processed.db", null, 1) {
+    SQLiteOpenHelper(ctx, "processed.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -17,9 +17,31 @@ class ProcessedStore private constructor(ctx: Context) :
                 "output_uri TEXT, message TEXT, at INTEGER)"
         )
         db.execSQL("CREATE INDEX idx_at ON processed(at)")
+        createTags(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    private fun createTags(db: SQLiteDatabase) =
+        db.execSQL("CREATE TABLE IF NOT EXISTS tags (output_uri TEXT PRIMARY KEY, subject TEXT, phone TEXT, at INTEGER)")
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createTags(db)
+    }
+
+    @Synchronized
+    fun setTag(outputUri: String, subject: String, phone: String?) {
+        writableDatabase.insertWithOnConflict("tags", null, ContentValues().apply {
+            put("output_uri", outputUri); put("subject", subject); put("phone", phone); put("at", System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** output_uri -> (soggetto, telefono) */
+    fun tags(): Map<String, Pair<String, String?>> {
+        val out = HashMap<String, Pair<String, String?>>()
+        readableDatabase.query("tags", arrayOf("output_uri", "subject", "phone"), null, null, null, null, null).use { c ->
+            while (c.moveToNext()) out[c.getString(0)] = (c.getString(1) ?: "") to c.getString(2)
+        }
+        return out
+    }
 
     /** Prenota atomicamente una foto. Restituisce false se già elaborata o in corso. */
     @Synchronized

@@ -1,6 +1,8 @@
 package it.dd.watermark.core
 
 /** Posizione del logo: hx/vy sono le frazioni orizzontale e verticale dello spazio libero (0 = inizio, 1 = fine). */
+enum class Placement(val label: String) { SINGLE("Logo singolo"), PATTERN("Motivo casuale") }
+
 enum class Anchor(val label: String, val hx: Float, val vy: Float) {
     TOP_LEFT("In alto a sinistra", 0f, 0f),
     TOP_CENTER("In alto al centro", 0.5f, 0f),
@@ -24,6 +26,11 @@ data class WatermarkConfig(
     val opacity: Float = 0.85f,
     val marginPercent: Float = 3f,
     val color: LogoColor = LogoColor.AUTO,
+    val placement: Placement = Placement.SINGLE,
+    /** Modalità motivo: larghezza di ogni logo in % del lato corto. */
+    val patternSizePercent: Float = 12f,
+    /** Modalità motivo: 1 = rado … 5 = fitto. */
+    val density: Int = 3,
 ) {
     companion object {
         const val MIN_SIZE = 3f

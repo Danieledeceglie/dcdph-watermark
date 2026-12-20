@@ -43,7 +43,7 @@ class PhotoProcessor(private val ctx: Context) {
                 bitmap.gainmap = null
                 notes += "Ultra HDR salvato come SDR"
             }
-            WatermarkRenderer.draw(bitmap, logo, cfg)
+            WatermarkRenderer.draw(bitmap, logo, cfg, src.key.hashCode().toLong())
             val outMime = Naming.outputMime(src.mime)
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, Naming.outputName(src.displayName, src.mime))
