@@ -50,6 +50,26 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Warning
@@ -137,7 +157,7 @@ internal fun HomeTab(
         actions.chunked(2).forEachIndexed { row, pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEachIndexed { col, a ->
-                    ActionTile(a, palette = (row * 2 + col) % 4) {
+                    ActionTile(a, palette = (row * 2 + col) % 4, index = row * 2 + col) {
                         a.onClick?.invoke() ?: a.tab?.let(navigate)
                     }
                 }
@@ -149,8 +169,8 @@ internal fun HomeTab(
             Section("Ultime foto con logo", "Tocca una foto per taggare il soggetto e inviarla.") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ui.recentOutputs.take(12), key = { it.toString() }) { uri ->
-                        Column(Modifier.width(96.dp)) {
-                            Thumb(uri, 96.dp) { sharing = uri }
+                        Column(Modifier.width(132.dp)) {
+                            Thumb(uri, 132.dp) { sharing = uri }
                             ui.tags[uri.toString()]?.first?.takeIf { it.isNotBlank() }?.let {
                                 Text("@ $it", style = MaterialTheme.typography.labelSmall, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
@@ -172,8 +192,18 @@ internal fun HomeTab(
 }
 
 @Composable
-private fun RowScope.ActionTile(a: HomeAction, palette: Int, onClick: () -> Unit) {
+private fun RowScope.ActionTile(a: HomeAction, palette: Int, index: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    // Entrata a cascata e leggera compressione al tocco.
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(50L * index)
+        appear.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "press")
     val (bg, fg) = when (palette) {
         0 -> cs.primaryContainer to cs.onPrimaryContainer
         1 -> cs.secondaryContainer to cs.onSecondaryContainer
@@ -181,8 +211,14 @@ private fun RowScope.ActionTile(a: HomeAction, palette: Int, onClick: () -> Unit
         else -> cs.surfaceContainerHigh to cs.onSurface
     }
     Card(
-        onClick = onClick,
-        modifier = Modifier.weight(1f).height(128.dp),
+        onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() },
+        interactionSource = interaction,
+        modifier = Modifier.weight(1f).height(128.dp).graphicsLayer {
+            alpha = appear.value
+            translationY = (1f - appear.value) * 48.dp.toPx()
+            scaleX = pressScale * (0.92f + 0.08f * appear.value)
+            scaleY = scaleX
+        },
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg)
     ) {
@@ -238,10 +274,19 @@ internal fun ShareTab(vm: MainViewModel, ui: UiState) {
 @Composable
 private fun HeroCard(ui: UiState, engine: EngineState, canEnable: Boolean, onToggle: (Boolean) -> Unit) {
     val active = ui.monitoring
+    val count by animateIntAsState(ui.processedCount, tween(900, easing = FastOutSlowInEasing), label = "conteggio")
+    // Riflesso ambra che si muove lentamente sullo sfondo quando il servizio è attivo.
+    val glow = rememberInfiniteTransition(label = "glow")
+    val shift by glow.animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse), label = "shift")
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(BrandDark, Color(0xFF3A2C1E))))
-            .padding(20.dp)
+            .drawBehind {
+                val c = Offset(size.width * (0.55f + 0.4f * (if (active) shift else 0.6f)), size.height * 0.1f)
+                drawCircle(Brush.radialGradient(listOf(BrandAmber.copy(alpha = if (active) 0.35f else 0.18f), Color.Transparent),
+                    center = c, radius = size.width * 0.7f), radius = size.width * 0.7f, center = c)
+            }
+            .padding(22.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -253,9 +298,14 @@ private fun HeroCard(ui: UiState, engine: EngineState, canEnable: Boolean, onTog
                     Text("Il tuo logo su ogni scatto", color = Color.White.copy(alpha = 0.7f),
                         style = MaterialTheme.typography.bodyMedium)
                 }
+                Spacer(Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("$count", color = BrandAmber, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text("foto", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(if (active) Color(0xFF7BD88F) else BrandAmber))
+                PulseDot(active)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     when {
@@ -392,4 +442,18 @@ private fun ShareDialog(vm: MainViewModel, uri: Uri, existing: Pair<String, Stri
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } }
     )
+}
+
+@Composable
+private fun PulseDot(active: Boolean) {
+    val color = if (active) Color(0xFF7BD88F) else BrandAmber
+    val t = rememberInfiniteTransition(label = "pulse")
+    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "p")
+    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+        if (active) Box(
+            Modifier.size(22.dp).graphicsLayer { scaleX = 0.4f + p * 0.6f; scaleY = scaleX; alpha = 1f - p }
+                .clip(CircleShape).background(color)
+        )
+        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+    }
 }

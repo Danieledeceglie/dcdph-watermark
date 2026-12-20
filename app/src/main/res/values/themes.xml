@@ -2,4 +2,9 @@
     <style name="Theme.DDWatermark" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FFFDF8F3</item>
     </style>
+    <style name="Theme.DDWatermark.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FF1F1B18</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_fg</item>
+        <item name="postSplashScreenTheme">@style/Theme.DDWatermark</item>
+    </style>
 </resources>

@@ -33,6 +33,18 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.IconButton
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -157,25 +169,35 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     ) { pad ->
         val hasMedia = remember(perm) { SystemHelpers.hasFullMediaAccess(ctx) }
         val partial = remember(perm) { SystemHelpers.hasPartialAccess(ctx) }
-        LazyColumn(
-            Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (!hasMedia) item {
-                PermissionCard(partial,
-                    onRequest = { permLauncher.launch(SystemHelpers.requestedPermissions()) },
-                    onSettings = { ctx.startActivity(SystemHelpers.appDetails(ctx)) })
-            }
-            when (tab) {
-                Tab.HOME -> item { HomeTab(vm, ui, engine, hasMedia, perm) { tab = it } }
-                Tab.WATERMARK -> item { WatermarkTab(vm, ui) }
-                Tab.AUTO -> item { AutoTab(vm, ui, engine, hasMedia, perm) }
-                Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
-                Tab.SHARE -> item { ShareTab(vm, ui) }
-                Tab.HISTORY -> item { HistoryTab(vm, ui) }
-                Tab.HYPEROS -> item { HyperOsTab(perm) }
-                Tab.SETTINGS -> item { SettingsTab(vm, ui) }
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = {
+                val forward = targetState != Tab.HOME
+                (slideInHorizontally(tween(320)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(320)))
+                    .togetherWith(slideOutHorizontally(tween(260)) { if (forward) -it / 6 else it / 6 } + fadeOut(tween(200)))
+            },
+            label = "pagine"
+        ) { page ->
+            LazyColumn(
+                Modifier.fillMaxSize().padding(pad),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (!hasMedia) item {
+                    PermissionCard(partial,
+                        onRequest = { permLauncher.launch(SystemHelpers.requestedPermissions()) },
+                        onSettings = { ctx.startActivity(SystemHelpers.appDetails(ctx)) })
+                }
+                when (page) {
+                    Tab.HOME -> item { HomeTab(vm, ui, engine, hasMedia, perm) { tab = it } }
+                    Tab.WATERMARK -> item { WatermarkTab(vm, ui) }
+                    Tab.AUTO -> item { AutoTab(vm, ui, engine, hasMedia, perm) }
+                    Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
+                    Tab.SHARE -> item { ShareTab(vm, ui) }
+                    Tab.HISTORY -> item { HistoryTab(vm, ui) }
+                    Tab.HYPEROS -> item { HyperOsTab(perm) }
+                    Tab.SETTINGS -> item { SettingsTab(vm, ui) }
+                }
             }
         }
     }
@@ -367,53 +389,90 @@ private fun LabeledSlider(label: String, value: String, v: Float, range: ClosedF
 
 private const val PREVIEW_SEED = 2026L
 
-/** Anteprima in tempo reale: usa lo stesso calcolo geometrico dell'elaborazione a piena risoluzione. */
+/**
+ * Anteprima in tempo reale: usa lo stesso calcolo geometrico dell'elaborazione a piena risoluzione.
+ * Con il confronto attivo, trascinando la barra si vede a sinistra la foto con il logo e a destra l'originale.
+ */
 @Composable
 private fun WatermarkPreview(base: ImageBitmap?, logo: ImageBitmap?, cfg: WatermarkConfig) {
     val ratio = base?.let { it.width.toFloat() / it.height } ?: (4f / 3f)
-    Canvas(Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp))) {
-        val w = size.width.roundToInt().coerceAtLeast(1)
-        val h = size.height.roundToInt().coerceAtLeast(1)
-        if (base != null) {
-            drawImage(base, dstSize = IntSize(w, h), filterQuality = FilterQuality.Medium)
-        } else {
-            drawRect(Brush.linearGradient(listOf(Color(0xFF4E6175), Color(0xFFD8A878))))
-        }
-        if (logo != null) {
-            val imgW = base?.width ?: 4000
-            val imgH = base?.height ?: 3000
-            val s = size.width / imgW
-            val baseBmp = base?.asAndroidBitmap()
-            val logoBmp = logo.asAndroidBitmap()
-            if (cfg.placement == Placement.PATTERN) {
-                PatternGeometry.compute(imgW, imgH, logo.width, logo.height, cfg, PREVIEW_SEED).forEach { st ->
-                    val t = if (baseBmp != null) ToneSampler.tintFor(baseBmp, logoBmp, st.box(), cfg.color, grid = 8)
-                    else AdaptiveTone.tint(cfg.color, null)
-                    rotate(st.rotation, pivot = Offset(st.cx * s, st.cy * s)) {
-                        drawImage(
-                            logo,
-                            dstOffset = IntOffset(((st.cx - st.width / 2) * s).roundToInt(), ((st.cy - st.height / 2) * s).roundToInt()),
-                            dstSize = IntSize((st.width * s).roundToInt().coerceAtLeast(1), (st.height * s).roundToInt().coerceAtLeast(1)),
-                            alpha = cfg.opacity,
-                            colorFilter = t?.let { ColorFilter.tint(Color(it), BlendMode.SrcIn) },
-                            filterQuality = FilterQuality.Medium
-                        )
+    var compare by rememberSaveable { mutableStateOf(false) }
+    var split by remember { mutableFloatStateOf(0.5f) }
+    val shownSplit by animateFloatAsState(if (compare) split else 1f, label = "split")
+    // Il colore adattivo richiede di leggere i pixel: lo calcoliamo solo quando cambiano foto, logo o stile.
+    val stamps = remember(base, logo, cfg) { logo?.let { computeStamps(base, it, cfg) } ?: emptyList() }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
+            Canvas(
+                Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(16.dp))
+                    .pointerInput(compare) {
+                        if (compare) detectHorizontalDragGestures { change, _ ->
+                            split = (change.position.x / size.width).coerceIn(0.02f, 0.98f)
+                        }
+                    }
+            ) {
+                val w = size.width.roundToInt().coerceAtLeast(1)
+                val h = size.height.roundToInt().coerceAtLeast(1)
+                if (base != null) drawImage(base, dstSize = IntSize(w, h), filterQuality = FilterQuality.Medium)
+                else drawRect(Brush.linearGradient(listOf(Color(0xFF4E6175), Color(0xFFD8A878))))
+                if (logo != null) {
+                    val s = size.width / (base?.width ?: 4000)
+                    clipRect(right = size.width * shownSplit) {
+                        stamps.forEach { st ->
+                            rotate(st.rotation, pivot = Offset(st.cx * s, st.cy * s)) {
+                                drawImage(
+                                    logo,
+                                    dstOffset = IntOffset(((st.cx - st.width / 2) * s).roundToInt(), ((st.cy - st.height / 2) * s).roundToInt()),
+                                    dstSize = IntSize((st.width * s).roundToInt().coerceAtLeast(1), (st.height * s).roundToInt().coerceAtLeast(1)),
+                                    alpha = cfg.opacity,
+                                    colorFilter = st.tint?.let { ColorFilter.tint(Color(it), BlendMode.SrcIn) },
+                                    filterQuality = FilterQuality.High
+                                )
+                            }
+                        }
                     }
                 }
-                return@Canvas
+                if (shownSplit < 0.999f) {
+                    val x = size.width * shownSplit
+                    drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), strokeWidth = 3.dp.toPx())
+                    drawCircle(Color.White, radius = 14.dp.toPx(), center = Offset(x, size.height / 2))
+                    drawCircle(BrandDark, radius = 5.dp.toPx(), center = Offset(x, size.height / 2))
+                }
             }
-            val r = WatermarkGeometry.compute(imgW, imgH, logo.width, logo.height, cfg)
-            val tint = if (baseBmp != null) ToneSampler.tintFor(baseBmp, logoBmp, r, cfg.color)
-            else AdaptiveTone.tint(cfg.color, null)
-            drawImage(
-                logo,
-                dstOffset = IntOffset((r.left * s).roundToInt(), (r.top * s).roundToInt()),
-                dstSize = IntSize((r.width * s).roundToInt().coerceAtLeast(1), (r.height * s).roundToInt().coerceAtLeast(1)),
-                alpha = cfg.opacity,
-                colorFilter = tint?.let { ColorFilter.tint(Color(it), BlendMode.SrcIn) },
-                filterQuality = FilterQuality.High
-            )
+            if (compare) {
+                PreviewLabel("Con logo", Modifier.align(Alignment.TopStart).padding(8.dp))
+                PreviewLabel("Originale", Modifier.align(Alignment.TopEnd).padding(8.dp))
+            }
         }
+        FilterChip(selected = compare, onClick = { compare = !compare; split = 0.5f },
+            label = { Text(if (compare) "Confronto attivo: trascina sulla foto" else "Confronta prima / dopo") })
+    }
+}
+
+@Composable
+private fun PreviewLabel(text: String, modifier: Modifier) {
+    Text(text, modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f))
+        .padding(horizontal = 8.dp, vertical = 3.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+}
+
+private class PreviewStamp(val cx: Float, val cy: Float, val width: Float, val height: Float, val rotation: Float, val tint: Int?)
+
+/** Posizioni (in pixel della foto) e colori del logo per l'anteprima: logo singolo = un solo elemento non ruotato. */
+private fun computeStamps(base: ImageBitmap?, logo: ImageBitmap, cfg: WatermarkConfig): List<PreviewStamp> {
+    val imgW = base?.width ?: 4000
+    val imgH = base?.height ?: 3000
+    val baseBmp = base?.asAndroidBitmap()
+    val logoBmp = logo.asAndroidBitmap()
+    return if (cfg.placement == Placement.PATTERN) {
+        PatternGeometry.compute(imgW, imgH, logo.width, logo.height, cfg, PREVIEW_SEED).map { st ->
+            val t = if (baseBmp != null) ToneSampler.tintFor(baseBmp, logoBmp, st.box(), cfg.color, grid = 8)
+            else AdaptiveTone.tint(cfg.color, null)
+            PreviewStamp(st.cx, st.cy, st.width, st.height, st.rotation, t)
+        }
+    } else {
+        val r = WatermarkGeometry.compute(imgW, imgH, logo.width, logo.height, cfg)
+        val t = if (baseBmp != null) ToneSampler.tintFor(baseBmp, logoBmp, r, cfg.color) else AdaptiveTone.tint(cfg.color, null)
+        listOf(PreviewStamp(r.left + r.width / 2, r.top + r.height / 2, r.width, r.height, 0f, t))
     }
 }
 
