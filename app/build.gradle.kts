@@ -12,28 +12,28 @@ android {
         applicationId = "it.dd.watermark"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        buildConfigField("String", "UPDATE_REPO", "\"Danieledeceglie/dcdph-watermark\"")
+        versionName = "0.3.0"
     }
 
-    // Chiave di firma per sideload: garantisce che gli aggiornamenti si installino sopra la versione precedente.
-    // Non adatta alla pubblicazione su Play Store (vedi README).
+    // Firma: il keystore nel repository è cifrato; la password arriva solo dal Secret GitHub DCD_KEYSTORE_PASSWORD.
+    // Senza password (build locali) l'APK release viene firmato con la chiave di debug e non può aggiornare quello ufficiale.
+    val ksPass: String? = System.getenv("DCD_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
     signingConfigs {
-        create("dd") {
-            storeFile = rootProject.file("signing/dd-watermark.jks")
-            storePassword = "ddwatermark"
-            keyAlias = "ddwatermark"
-            keyPassword = "ddwatermark"
+        if (ksPass != null) create("dcd") {
+            storeFile = rootProject.file("signing/dcd-watermark.p12")
+            storeType = "PKCS12"
+            storePassword = ksPass
+            keyAlias = "dcd"
+            keyPassword = ksPass
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("dd")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("dd")
+            signingConfig = if (ksPass != null) signingConfigs.getByName("dcd") else signingConfigs.getByName("debug")
         }
     }
 
@@ -42,7 +42,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     lint {
         abortOnError = false
         checkReleaseBuilds = false

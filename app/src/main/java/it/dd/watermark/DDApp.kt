@@ -4,6 +4,7 @@ import android.app.Application
 import it.dd.watermark.data.Prefs
 import it.dd.watermark.service.Notifications
 import it.dd.watermark.service.ScanWorkers
+import it.dd.watermark.update.UpdateWorker
 
 class DDApp : Application() {
     override fun onCreate() {
@@ -11,6 +12,7 @@ class DDApp : Application() {
         Notifications.createChannels(this)
         seedBundledLogos()
         if (Prefs(this).monitoringEnabled) ScanWorkers.schedule(this)
+        if (Prefs(this).autoUpdate) UpdateWorker.schedule(this)
     }
 
     /** Copia i loghi inclusi nell'APK (assets/logos) nella libreria, una volta per versione del pacchetto loghi. */

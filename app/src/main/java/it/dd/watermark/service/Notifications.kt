@@ -12,6 +12,7 @@ import it.dd.watermark.ui.MainActivity
 object Notifications {
     const val CHANNEL_MONITOR = "monitor"
     const val ID_MONITOR = 1001
+    const val CHANNEL_UPDATES = "updates"
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -21,12 +22,15 @@ object Notifications {
                 setShowBadge(false)
             }
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_UPDATES, "Aggiornamenti app", NotificationManager.IMPORTANCE_DEFAULT)
+        )
     }
 
     fun monitor(ctx: Context, text: String, progress: Pair<Int, Int>? = null) =
         NotificationCompat.Builder(ctx, CHANNEL_MONITOR)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("DD Watermark attivo")
+            .setSmallIcon(R.drawable.ic_stat_dcd)
+            .setContentTitle("DCD Watermark attivo")
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -60,7 +60,12 @@ object SystemHelpers {
         Intent().setComponent(ComponentName("com.miui.powerkeeper",
             "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"))
             .putExtra("package_name", ctx.packageName)
-            .putExtra("package_label", "DD Watermark"),
+            .putExtra("package_label", "DCD Watermark"),
+        appDetails(ctx))
+
+    /** Impostazione "Installa app sconosciute" per questa app (necessaria per gli aggiornamenti). */
+    fun openInstallPermission(ctx: Context) = launch(ctx,
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")),
         appDetails(ctx))
 
     private fun launch(ctx: Context, vararg intents: Intent): Boolean {

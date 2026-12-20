@@ -66,7 +66,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -79,12 +82,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import it.dd.watermark.core.AdaptiveTone
 import it.dd.watermark.core.Anchor
+import it.dd.watermark.core.LogoColor
+import it.dd.watermark.core.ToneSampler
 import it.dd.watermark.core.EngineState
 import it.dd.watermark.core.WatermarkConfig
 import it.dd.watermark.core.WatermarkEngine
 import it.dd.watermark.core.WatermarkGeometry
 import it.dd.watermark.data.ThemeMode
+import it.dd.watermark.update.UpdateState
+import it.dd.watermark.update.Updater
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
@@ -103,6 +111,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { perm++ }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { perm++ }
     LaunchedEffect(perm) { vm.onPermissionsChanged(SystemHelpers.hasFullMediaAccess(ctx)) }
+    LaunchedEffect(Unit) { vm.checkUpdates(manual = false) }
     LaunchedEffect(Unit) {
         if (!SystemHelpers.hasFullMediaAccess(ctx)) permLauncher.launch(SystemHelpers.requestedPermissions())
     }
@@ -111,7 +120,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("DD Watermark", fontWeight = FontWeight.SemiBold) }) },
+        topBar = { TopAppBar(title = { Text("DCD Watermark", fontWeight = FontWeight.SemiBold) }) },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
@@ -237,6 +246,15 @@ private fun WatermarkTab(vm: MainViewModel, ui: UiState) {
                 photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }) { Text("Scegli foto di anteprima") }
         }
+        Section("Colore del logo",
+            "Automatico: bianco sugli sfondi scuri, scuro su quelli chiari, deciso foto per foto analizzando lo sfondo sotto il logo.") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LogoColor.entries.forEach { c ->
+                    FilterChip(selected = cfg.color == c, onClick = { vm.updateConfig(cfg.copy(color = c)) },
+                        label = { Text(c.label) })
+                }
+            }
+        }
         Section("Posizione") {
             val glyphs = listOf("↖", "↑", "↗", "←", "•", "→", "↙", "↓", "↘")
             Anchor.entries.chunked(3).forEachIndexed { row, anchors ->
@@ -294,11 +312,14 @@ private fun WatermarkPreview(base: ImageBitmap?, logo: ImageBitmap?, cfg: Waterm
             val imgH = base?.height ?: 3000
             val r = WatermarkGeometry.compute(imgW, imgH, logo.width, logo.height, cfg)
             val s = size.width / imgW
+            val tint = if (base != null) ToneSampler.tintFor(base.asAndroidBitmap(), logo.asAndroidBitmap(), r, cfg.color)
+            else AdaptiveTone.tint(cfg.color, null)
             drawImage(
                 logo,
                 dstOffset = IntOffset((r.left * s).roundToInt(), (r.top * s).roundToInt()),
                 dstSize = IntSize((r.width * s).roundToInt().coerceAtLeast(1), (r.height * s).roundToInt().coerceAtLeast(1)),
                 alpha = cfg.opacity,
+                colorFilter = tint?.let { ColorFilter.tint(Color(it), BlendMode.SrcIn) },
                 filterQuality = FilterQuality.High
             )
         }
@@ -361,10 +382,11 @@ private fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedi
             }
             StepRow("2. Avvio automatico", null) { SystemHelpers.openAutostart(ctx) }
             StepRow("3. Notifiche consentite", notifOk) { ctx.startActivity(SystemHelpers.appDetails(ctx)) }
-            Text("4. Apri le app recenti, tieni premuta la scheda di DD Watermark e tocca il lucchetto.",
+            Text("4. Apri le app recenti, tieni premuta la scheda di DCD Watermark e tocca il lucchetto.",
                 style = MaterialTheme.typography.bodyMedium)
         }
 
+        UpdateSection(ui.autoUpdate, vm)
         Section("Impostazioni") {
             LabeledSlider("Qualità JPEG", "${ui.jpegQuality}", ui.jpegQuality.toFloat(), 80f..100f) { vm.setQuality(it.roundToInt()) }
             Text("Tema", style = MaterialTheme.typography.bodyMedium)
@@ -374,6 +396,34 @@ private fun AutoTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedi
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateSection(auto: Boolean, vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val state by Updater.state.collectAsStateWithLifecycle()
+    val canInstall = remember(state) { Updater.canInstall(ctx) }
+    Section("Aggiornamenti", "Versione installata: ${Updater.currentVersion}. L'app controlla GitHub ogni 12 ore e all'apertura.") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Aggiornamento automatico", Modifier.weight(1f))
+            Switch(checked = auto, onCheckedChange = vm::setAutoUpdate)
+        }
+        if (!canInstall) {
+            Hint("Per installare gli aggiornamenti consenti a DCD Watermark di installare app sconosciute.")
+            OutlinedButton(onClick = { SystemHelpers.openInstallPermission(ctx) }) { Text("Consenti installazione") }
+        }
+        Text(when (val s = state) {
+            UpdateState.Idle -> ""
+            UpdateState.Checking -> "Controllo in corso…"
+            UpdateState.UpToDate -> "Hai l'ultima versione."
+            is UpdateState.Available -> "Disponibile la versione ${s.info.version}."
+            is UpdateState.Downloading -> "Download ${s.percent}%…"
+            UpdateState.Installing -> "Installazione in corso…"
+            is UpdateState.Error -> "Errore aggiornamento: ${s.message}"
+        }, style = MaterialTheme.typography.bodySmall)
+        FilledTonalButton(enabled = state !is UpdateState.Checking && state !is UpdateState.Downloading,
+            onClick = { vm.checkUpdates(manual = true) }) { Text("Controlla ora") }
     }
 }
 

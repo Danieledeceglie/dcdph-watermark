@@ -23,6 +23,7 @@ data class WatermarkConfig(
     val sizePercent: Float = 20f,
     val opacity: Float = 0.85f,
     val marginPercent: Float = 3f,
+    val color: LogoColor = LogoColor.AUTO,
 ) {
     companion object {
         const val MIN_SIZE = 3f

@@ -19,6 +19,10 @@ import it.dd.watermark.media.Album
 import it.dd.watermark.media.MediaRepository
 import it.dd.watermark.service.MonitorService
 import it.dd.watermark.service.ScanWorkers
+import it.dd.watermark.update.UpdateState
+import it.dd.watermark.update.UpdateWorker
+import it.dd.watermark.update.Updater
+import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +51,7 @@ data class UiState(
     val log: List<LogEntry> = emptyList(),
     val jpegQuality: Int = 95,
     val outputAlbum: String = "",
+    val autoUpdate: Boolean = true,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val message: String? = null,
 )
@@ -57,7 +62,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProcessedStore.get(ctx)
     private val _ui = MutableStateFlow(
         UiState(config = prefs.config, monitoring = prefs.monitoringEnabled, sources = prefs.sourceBuckets,
-            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode, outputAlbum = prefs.outputAlbum)
+            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode, outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate)
     )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
     private var hasMediaPermission = false
@@ -224,9 +229,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setOutputAlbum(name: String) {
         prefs.outputAlbum = name
-        _ui.update { it.copy(outputAlbum = prefs.outputAlbum) }
+        _ui.update { it.copy(outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate) }
         toast("Le nuove copie andranno nell'album \"${prefs.outputAlbum}\" (DCIM/${prefs.outputAlbum})")
         refreshAlbums()
+    }
+
+    /** Controllo all'apertura dell'app: se c'è una versione nuova e l'installazione è consentita, la installa. */
+    fun checkUpdates(manual: Boolean) = viewModelScope.launch {
+        if (!manual && !prefs.autoUpdate) return@launch
+        val info = Updater.check()
+        if (info != null && (manual || Updater.canInstall(ctx))) {
+            if (Updater.canInstall(ctx)) Updater.downloadAndInstall(ctx, info)
+            else toast("Versione ${info.version} disponibile: consenti a DCD Watermark di installare app")
+        } else if (manual && info == null) {
+            val s = Updater.state.value
+            toast(if (s is UpdateState.Error) "Controllo non riuscito: ${s.message}" else "Hai già l'ultima versione")
+        }
+    }
+
+    fun setAutoUpdate(v: Boolean) {
+        prefs.autoUpdate = v
+        _ui.update { it.copy(autoUpdate = v) }
+        if (v) UpdateWorker.schedule(ctx)
+        else WorkManager.getInstance(ctx).cancelUniqueWork("dcd_update_check")
     }
 
     fun setQuality(q: Int) { prefs.jpegQuality = q; _ui.update { it.copy(jpegQuality = q) } }

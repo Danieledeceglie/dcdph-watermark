@@ -26,8 +26,8 @@ class PhotoProcessor(private val ctx: Context) {
     fun process(src: MediaImage, cfg: WatermarkConfig, logo: Bitmap, jpegQuality: Int, album: String): ProcessResult {
         val readUri = originalUri(src.uri)
         val exif = readExif(readUri)
-        if (exif[ExifInterface.TAG_SOFTWARE]?.startsWith(Naming.SOFTWARE_TAG) == true) {
-            return ProcessResult.Skipped("Foto già marcata da DD Watermark")
+        if (Naming.isMarked(exif[ExifInterface.TAG_SOFTWARE])) {
+            return ProcessResult.Skipped("Foto già marcata da DCD Watermark")
         }
         val notes = ArrayList<String>()
         val bitmap = try {

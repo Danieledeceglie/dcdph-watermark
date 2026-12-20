@@ -2,6 +2,7 @@ package it.dd.watermark.data
 
 import android.content.Context
 import it.dd.watermark.core.Anchor
+import it.dd.watermark.core.LogoColor
 import it.dd.watermark.core.Naming
 import it.dd.watermark.core.WatermarkConfig
 import java.io.File
@@ -35,10 +36,11 @@ class Prefs(context: Context) {
             sizePercent = sp.getFloat("size", 20f),
             opacity = sp.getFloat("opacity", 0.85f),
             marginPercent = sp.getFloat("margin", 3f),
+            color = runCatching { LogoColor.valueOf(sp.getString("logo_color", null)!!) }.getOrDefault(LogoColor.AUTO),
         )
         set(v) {
             sp.edit().putString("anchor", v.anchor.name).putFloat("size", v.sizePercent)
-                .putFloat("opacity", v.opacity).putFloat("margin", v.marginPercent).apply()
+                .putFloat("opacity", v.opacity).putFloat("margin", v.marginPercent).putString("logo_color", v.color.name).apply()
         }
 
     var monitoringEnabled: Boolean
@@ -71,7 +73,11 @@ class Prefs(context: Context) {
 
     /** Album attuale e precedenti: esclusi sempre dalle sorgenti per non rielaborare le copie. */
     val outputAlbums: Set<String>
-        get() = sp.getStringSet("past_albums", emptySet())!! + outputAlbum + Naming.DEFAULT_ALBUM
+        get() = sp.getStringSet("past_albums", emptySet())!! + outputAlbum + Naming.DEFAULT_ALBUM + Naming.LEGACY_ALBUM
+
+    var autoUpdate: Boolean
+        get() = sp.getBoolean("auto_update", true)
+        set(v) = sp.edit().putBoolean("auto_update", v).apply()
 
     var jpegQuality: Int
         get() = sp.getInt("jpeg_quality", 95)

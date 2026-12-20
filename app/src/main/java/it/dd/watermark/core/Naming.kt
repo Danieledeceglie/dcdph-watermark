@@ -1,10 +1,15 @@
 package it.dd.watermark.core
 
 object Naming {
-    const val DEFAULT_ALBUM = "DD Watermark"
+    const val DEFAULT_ALBUM = "DCD Watermark"
+    const val LEGACY_ALBUM = "DD Watermark"
     private const val MAX_ALBUM_LENGTH = 50
     private val forbidden = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
-    const val SOFTWARE_TAG = "DD Watermark"
+    const val SOFTWARE_TAG = "DCD Watermark"
+    private val markers = listOf(SOFTWARE_TAG, "DD Watermark")
+
+    /** true se il tag EXIF Software indica una copia già prodotta da questa app (anche versioni precedenti). */
+    fun isMarked(software: String?): Boolean = software != null && markers.any { software.startsWith(it) }
     const val SUFFIX = "_DD"
 
     private val supported = setOf("image/jpeg", "image/jpg", "image/heic", "image/heif", "image/png", "image/webp")
