@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -146,6 +147,8 @@ internal fun HomeTab(
             Icons.Rounded.AutoMode, warn = ui.sources.isEmpty()),
     )
     val more = listOf(
+        HomeAction(Tab.SITE, "Il mio sito", if (ui.site.configured) "Gallerie · ${ui.siteEvents.size} eventi" else "danieledeceglie.it",
+            Icons.Rounded.Language),
         HomeAction(Tab.HISTORY, "Storico", "${ui.processedCount} foto elaborate", Icons.Rounded.History),
         HomeAction(null, "Galleria", "Album \"${ui.outputAlbum}\"", Icons.Rounded.Collections) {
             runCatching {

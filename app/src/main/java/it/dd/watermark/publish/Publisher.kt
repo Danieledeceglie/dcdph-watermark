@@ -24,7 +24,10 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
-data class SiteEvent(val slug: String, val title: String, val date: String, val photos: Int)
+data class SiteEvent(val slug: String, val title: String, val date: String, val photos: Int, val page: String = "")
+
+/** Galleria appena creata: la password va comunicata agli atleti. */
+data class NewGallery(val event: SiteEvent, val password: String)
 
 /** Pubblicazione su danieledeceglie.it (Portfolio ed eventi) e copia su Aruba Drive (WebDAV). */
 object Publisher {
@@ -60,11 +63,32 @@ object Publisher {
                 val arr = parse(r.body?.string(), r.code).getJSONArray("events")
                 (0 until arr.length()).map { i ->
                     val o = arr.getJSONObject(i)
-                    SiteEvent(o.getString("slug"), o.optString("title"), o.optString("date"), o.optInt("photos"))
+                    SiteEvent(o.getString("slug"), o.optString("title"), o.optString("date"), o.optInt("photos"), o.optString("page"))
                 }
             }
         }
     }
+
+    /** Crea una galleria evento sul sito. Password vuota = generata dal server. */
+    suspend fun createEvent(ctx: Context, title: String, date: String, password: String, partner: String): Result<NewGallery> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val p = Prefs(ctx)
+                check(p.siteToken.length >= 32) { "collega l'app al sito in Impostazioni" }
+                val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("title", title)
+                    .addFormDataPart("date", date)
+                    .addFormDataPart("password", password)
+                    .addFormDataPart("partner", partner)
+                    .build()
+                val req = Request.Builder().url(api(p, "create_event")).header("X-DCD-Token", p.siteToken).post(body).build()
+                client.newCall(req).execute().use { r ->
+                    val j = parse(r.body?.string(), r.code)
+                    NewGallery(SiteEvent(j.getString("slug"), j.optString("title"), j.optString("date"), 0, j.optString("page")),
+                        j.optString("password"))
+                }
+            }
+        }
 
     /**
      * Pubblica nel Portfolio (2560 px) o in una galleria evento (dimensione da impostazioni).

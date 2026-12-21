@@ -126,7 +126,7 @@ import kotlin.math.roundToInt
 
 internal enum class Tab(val label: String) {
     HOME("Home"), WATERMARK("Logo e stile"), AUTO("Automatico"), BATCH("Elabora foto"), SHARE("Tagga e invia"),
-    HISTORY("Storico"), HYPEROS("Configura HyperOS"), SETTINGS("Impostazioni")
+    HISTORY("Storico"), HYPEROS("Configura HyperOS"), SETTINGS("Impostazioni"), SITE("Il mio sito")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -234,6 +234,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                     Tab.HISTORY -> item { HistoryTab(vm, ui) }
                     Tab.HYPEROS -> item { HyperOsTab(perm) }
                     Tab.SETTINGS -> item { SettingsTab(vm, ui) }
+                    Tab.SITE -> item { SiteTab(vm, ui) { tab = it } }
                 }
             }
         }

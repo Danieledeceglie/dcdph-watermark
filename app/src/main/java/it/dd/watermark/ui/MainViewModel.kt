@@ -20,6 +20,7 @@ import it.dd.watermark.media.MediaRepository
 import it.dd.watermark.service.MonitorService
 import it.dd.watermark.service.ScanWorkers
 import it.dd.watermark.share.WhatsAppShare
+import it.dd.watermark.publish.NewGallery
 import it.dd.watermark.publish.Publisher
 import it.dd.watermark.publish.SiteEvent
 import it.dd.watermark.update.UpdateState
@@ -319,6 +320,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!_ui.value.site.configured) return@launch
         Publisher.siteEvents(ctx).onSuccess { list -> _ui.update { it.copy(siteEvents = list) } }
             .onFailure { toast("Eventi del sito: ${it.message}") }
+    }
+
+    /** Crea una galleria evento sul sito; in caso di successo aggiorna l'elenco. */
+    suspend fun createGallery(title: String, date: String, password: String, partner: String): Result<NewGallery> {
+        val r = Publisher.createEvent(ctx, title.trim(), date.trim(), password.trim(), partner.trim())
+        r.onSuccess { g -> _ui.update { it.copy(siteEvents = listOf(g.event) + it.siteEvents) } }
+        return r
     }
 
     /** Collegamento dal pulsante "Collega l'app" dell'area admin (link dcdwatermark://connect). */

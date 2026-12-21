@@ -69,9 +69,9 @@ class ScreenshotTest {
     @Test fun pagine() {
         showApp(ThemeMode.DARK)
         for ((label, name) in listOf("LOGO E STILE" to "20_logo", "AUTOMATICO" to "21_automatico",
-            "ELABORA FOTO" to "22_elabora", "TAGGA E INVIA" to "23_tagga")) {
+            "ELABORA FOTO" to "22_elabora", "TAGGA E INVIA" to "23_tagga", "Il mio sito" to "24_sito")) {
             compose.onNodeWithText(label).performClick(); shot(name)
-            compose.onNode(hasContentDescription("Indietro")).performClick()
+            compose.onNode(hasContentDescription("Indietro"), useUnmergedTree = true).performClick()
             compose.waitForIdle()
         }
     }
