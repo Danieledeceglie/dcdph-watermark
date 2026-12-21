@@ -3,7 +3,6 @@ package it.dd.watermark.ui
 import android.app.Application
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -66,13 +65,14 @@ class ScreenshotTest {
 
     @Test fun homeChiaro() { showApp(ThemeMode.LIGHT); shot("11_home_chiaro") }
 
-    @Test fun pagine() {
+    private fun page(label: String, name: String) {
         showApp(ThemeMode.DARK)
-        for ((label, name) in listOf("LOGO E STILE" to "20_logo", "AUTOMATICO" to "21_automatico",
-            "ELABORA FOTO" to "22_elabora", "TAGGA E INVIA" to "23_tagga", "Il mio sito" to "24_sito")) {
-            compose.onNodeWithText(label).performClick(); shot(name)
-            compose.onNode(hasContentDescription("Indietro"), useUnmergedTree = true).performClick()
-            compose.waitForIdle()
-        }
+        compose.onNodeWithText(label).performClick(); shot(name)
     }
+
+    @Test fun logo() = page("LOGO E STILE", "20_logo")
+    @Test fun automatico() = page("AUTOMATICO", "21_automatico")
+    @Test fun elabora() = page("ELABORA FOTO", "22_elabora")
+    @Test fun tagga() = page("TAGGA E INVIA", "23_tagga")
+    @Test fun sito() = page("Il mio sito", "24_sito")
 }
