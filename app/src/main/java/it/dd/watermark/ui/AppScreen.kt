@@ -107,7 +107,6 @@ import it.dd.watermark.core.Anchor
 import it.dd.watermark.core.LogoColor
 import it.dd.watermark.core.Endpoints
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
