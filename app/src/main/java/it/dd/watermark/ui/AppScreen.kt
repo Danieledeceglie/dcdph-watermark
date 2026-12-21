@@ -748,6 +748,8 @@ internal fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMe
         }
         Section("Interi album") {
             if (!hasMedia) Text("Concedi l'accesso alle foto.", style = MaterialTheme.typography.bodySmall)
+            else if (ui.albums.isEmpty()) Text("Nessun album con foto trovato. Scatta o trasferisci una foto e torna qui.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ui.albums.forEach { a ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

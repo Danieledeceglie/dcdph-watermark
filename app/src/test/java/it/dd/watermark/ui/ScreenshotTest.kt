@@ -1,12 +1,13 @@
 package it.dd.watermark.ui
 
-import android.Manifest
 import android.app.Application
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -17,7 +18,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -26,17 +26,13 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
 class ScreenshotTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createComposeRule()
     private val out = "build/outputs/roborazzi"
+    private val app get() = ApplicationProvider.getApplicationContext<Application>()
 
-    @Before fun only() = assumeTrue(System.getenv("DCD_SCREENS") == "1")
-
-    private fun launch(onboarding: Boolean, theme: ThemeMode = ThemeMode.DARK, media: Boolean = true): ActivityScenario<MainActivity> {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        if (media) shadowOf(app).grantPermissions(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.ACCESS_MEDIA_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS)
-        Prefs(app).apply { onboardingDone = !onboarding; autoUpdate = false; themeMode = theme }
-        return ActivityScenario.launch(MainActivity::class.java)
+    @Before fun only() {
+        assumeTrue(System.getenv("DCD_SCREENS") == "1")
+        Prefs(app).autoUpdate = false
     }
 
     private fun shot(name: String) {
@@ -45,29 +41,38 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("$out/$name.png")
     }
 
-    @Test fun onboarding() = launch(onboarding = true, media = false).use {
-        shot("01_benvenuto")
-        compose.onNodeWithText("INIZIA").performClick(); shot("02_foto")
-        compose.onNodeWithText("AVANTI").performClick(); shot("03_logo")
-        compose.onNodeWithText("AVANTI").performClick(); shot("04_album")
-        compose.onNodeWithText("AVANTI").performClick(); shot("05_hyperos")
-        compose.onNodeWithText("AVANTI").performClick(); shot("06_pronto")
-    }
-
-    @Test fun home() = launch(onboarding = false).use { shot("10_home") }
-
-    @Test fun homeChiaro() = launch(onboarding = false, theme = ThemeMode.LIGHT).use { shot("11_home_chiaro") }
-
-    @Test fun pagine() = launch(onboarding = false).use {
-        for ((label, name) in listOf("LOGO E STILE" to "20_logo", "AUTOMATICO" to "21_automatico", "ELABORA FOTO" to "22_elabora",
-            "TAGGA E INVIA" to "23_tagga")) {
-            compose.onNodeWithText(label).performClick(); shot(name)
-            compose.onNodeWithContentDescriptionSafe("Indietro")
+    private fun showApp(theme: ThemeMode) {
+        val vm = MainViewModel(app)
+        compose.setContent {
+            val ui by vm.ui.collectAsState()
+            DDTheme(theme) { AppScreen(vm, ui.copy(onboardingDone = true)) }
         }
     }
 
-    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onNodeWithContentDescriptionSafe(d: String) {
-        onNode(androidx.compose.ui.test.hasContentDescription(d)).performClick()
-        waitForIdle()
+    @Test fun onboarding() {
+        val vm = MainViewModel(app)
+        compose.setContent {
+            val ui by vm.ui.collectAsState()
+            DDTheme(ThemeMode.DARK) { Onboarding(vm, ui, hasMedia = false, perm = 0) {} }
+        }
+        shot("01_benvenuto")
+        compose.onNodeWithText("INIZIA").performClick(); shot("02_foto")
+        for (n in listOf("03_logo", "04_album", "05_hyperos", "06_pronto")) {
+            compose.onNodeWithText("AVANTI").performClick(); shot(n)
+        }
+    }
+
+    @Test fun home() { showApp(ThemeMode.DARK); shot("10_home") }
+
+    @Test fun homeChiaro() { showApp(ThemeMode.LIGHT); shot("11_home_chiaro") }
+
+    @Test fun pagine() {
+        showApp(ThemeMode.DARK)
+        for ((label, name) in listOf("LOGO E STILE" to "20_logo", "AUTOMATICO" to "21_automatico",
+            "ELABORA FOTO" to "22_elabora", "TAGGA E INVIA" to "23_tagga")) {
+            compose.onNodeWithText(label).performClick(); shot(name)
+            compose.onNode(hasContentDescription("Indietro")).performClick()
+            compose.waitForIdle()
+        }
     }
 }

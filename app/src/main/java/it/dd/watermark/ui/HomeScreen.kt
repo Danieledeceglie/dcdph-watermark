@@ -160,7 +160,10 @@ internal fun HomeTab(
 
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
         HeroPista(ui, engine, canEnable, onSettings = { navigate(Tab.SETTINGS) }) { enable ->
-            if (!vm.setMonitoring(enable)) vm.toast("Android ha impedito l'avvio del servizio: riprova")
+            when {
+                enable && !canEnable -> vm.restartOnboarding()
+                !vm.setMonitoring(enable) -> vm.toast("Android ha impedito l'avvio del servizio: riprova")
+            }
         }
 
         val missing = !hasMedia || ui.logo == null || ui.sources.isEmpty()
@@ -233,11 +236,12 @@ private fun HeroPista(ui: UiState, engine: EngineState, canEnable: Boolean, onSe
             Image(bg!!, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize().graphicsLayer { scaleX = scale; scaleY = scale })
         } else {
-            Image(painterResource(R.mipmap.ic_launcher_fg), contentDescription = null,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp).size(260.dp).graphicsLayer { alpha = 0.08f })
+            // Nessuna foto ancora elaborata: una foto della Polisportiva come copertina.
+            Image(painterResource(R.drawable.hero_default), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize().graphicsLayer { scaleX = scale; scaleY = scale })
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to Pista.Navy.copy(alpha = 0.55f), 0.35f to Pista.Navy.copy(alpha = 0.25f), 1f to Pista.Navy)))
+            0f to Pista.Navy.copy(alpha = 0.7f), 0.3f to Pista.Navy.copy(alpha = 0.35f), 0.62f to Pista.Navy.copy(alpha = 0.85f), 1f to Pista.Navy)))
 
         Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -283,7 +287,6 @@ private fun HeroPista(ui: UiState, engine: EngineState, canEnable: Boolean, onSe
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = { onToggle(!active) },
-                enabled = active || canEnable,
                 modifier = Modifier.fillMaxWidth().height(60.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -293,7 +296,13 @@ private fun HeroPista(ui: UiState, engine: EngineState, canEnable: Boolean, onSe
                     disabledContentColor = Color.White.copy(alpha = 0.5f),
                 )
             ) {
-                Text(if (active) "METTI IN PAUSA" else "ATTIVA IL WATERMARK", fontWeight = FontWeight.Black, letterSpacing = 1.sp, fontSize = 16.sp)
+                Text(
+                    when {
+                        active -> "METTI IN PAUSA"
+                        canEnable -> "ATTIVA IL WATERMARK"
+                        else -> "CONFIGURA IN 1 MINUTO"
+                    }, fontWeight = FontWeight.Black, letterSpacing = 1.sp, fontSize = 16.sp
+                )
             }
         }
     }

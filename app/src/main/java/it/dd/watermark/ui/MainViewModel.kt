@@ -354,6 +354,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return r.fold({ "Salvata su Aruba Drive: $it" }, { "Drive: ${it.message}" })
     }
 
+    /** Riapre il primo avvio guidato (dalla Home, se manca qualcosa per attivare il watermark). */
+    fun restartOnboarding() {
+        prefs.onboardingDone = false
+        _ui.update { it.copy(onboardingDone = false) }
+    }
+
     fun finishOnboarding(activate: Boolean) {
         prefs.onboardingDone = true
         _ui.update { it.copy(onboardingDone = true) }
