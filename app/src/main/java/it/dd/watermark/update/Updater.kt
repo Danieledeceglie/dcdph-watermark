@@ -7,6 +7,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.os.Build
+import androidx.core.content.FileProvider
 import it.dd.watermark.BuildConfig
 import it.dd.watermark.core.Versions
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,10 @@ sealed class UpdateState {
     data class Available(val info: UpdateInfo) : UpdateState()
     data class Downloading(val percent: Int) : UpdateState()
     data object Installing : UpdateState()
+    /** Android chiede conferma: la mostra l'app in primo piano (da sfondo HyperOS la blocca). */
+    data class NeedsConfirm(val intent: Intent) : UpdateState()
+    /** APK scaricato e verificato: si installa con il programma di installazione di sistema. */
+    data class ReadyManual(val version: String) : UpdateState()
     data class Error(val message: String) : UpdateState()
 }
 
@@ -82,8 +87,15 @@ object Updater {
             val apk = File(dir, "update.apk")
             download(info, apk)
             verify(ctx, apk)
-            _state.value = UpdateState.Installing
-            install(ctx, apk)
+            readyVersion = info.version
+            if (isXiaomi()) {
+                // HyperOS/MIUI rifiuta le installazioni via sessione dalle app (INSTALL_FAILED_ABORTED):
+                // si usa direttamente il programma di installazione di sistema.
+                _state.value = UpdateState.ReadyManual(info.version)
+            } else {
+                _state.value = UpdateState.Installing
+                install(ctx, apk)
+            }
             true
         } catch (t: Throwable) {
             _state.value = UpdateState.Error(t.message ?: t.javaClass.simpleName)
@@ -168,4 +180,25 @@ object Updater {
     }
 
     internal fun setState(s: UpdateState) { _state.value = s }
+
+    private var readyVersion: String = ""
+
+    private fun isXiaomi() = Build.MANUFACTURER.equals("Xiaomi", true) ||
+        Build.BRAND.lowercase() in setOf("xiaomi", "redmi", "poco")
+
+    private fun apkFile(ctx: Context) = File(File(ctx.cacheDir, "updates"), "update.apk")
+
+    /** Dopo un rifiuto dell'installazione via sessione, ripiega sul programma di installazione di sistema. */
+    internal fun fallbackToManual(ctx: Context, reason: String) {
+        _state.value = if (apkFile(ctx).exists()) UpdateState.ReadyManual(readyVersion.ifBlank { "nuova" })
+        else UpdateState.Error(reason)
+    }
+
+    /** Intent del programma di installazione di Android per l'APK già scaricato e verificato. */
+    fun manualInstallIntent(ctx: Context): Intent? {
+        val apk = apkFile(ctx).takeIf { it.exists() } ?: return null
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", apk)
+        return Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 }

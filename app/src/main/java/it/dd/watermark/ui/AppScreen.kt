@@ -150,6 +150,16 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
 
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
 
+    // Aggiornamento pronto: la richiesta di installazione parte da qui, con l'app in primo piano.
+    val update by Updater.state.collectAsStateWithLifecycle()
+    LaunchedEffect(update) {
+        when (val s = update) {
+            is UpdateState.NeedsConfirm -> runCatching { ctx.startActivity(s.intent) }
+            is UpdateState.ReadyManual -> Updater.manualInstallIntent(ctx)?.let { runCatching { ctx.startActivity(it) } }
+            else -> Unit
+        }
+    }
+
     ui.pendingConnect?.let { (site, _) ->
         val host = Uri.parse(site).host ?: site
         AlertDialog(
@@ -658,8 +668,18 @@ private fun UpdateSection(auto: Boolean, vm: MainViewModel) {
             is UpdateState.Available -> "Disponibile la versione ${s.info.version}."
             is UpdateState.Downloading -> "Download ${s.percent}%…"
             UpdateState.Installing -> "Installazione in corso…"
+            is UpdateState.NeedsConfirm -> "Conferma l'installazione nella finestra di Android."
+            is UpdateState.ReadyManual -> "Versione ${s.version} scaricata e verificata: tocca Installa."
             is UpdateState.Error -> "Errore aggiornamento: ${s.message}"
         }, style = MaterialTheme.typography.bodySmall)
+        (state as? UpdateState.ReadyManual)?.let {
+            Button(onClick = { Updater.manualInstallIntent(ctx)?.let { i -> runCatching { ctx.startActivity(i) } } }) {
+                Text("Installa aggiornamento")
+            }
+        }
+        (state as? UpdateState.NeedsConfirm)?.let { s ->
+            Button(onClick = { runCatching { ctx.startActivity(s.intent) } }) { Text("Conferma installazione") }
+        }
         FilledTonalButton(enabled = state !is UpdateState.Checking && state !is UpdateState.Downloading,
             onClick = { vm.checkUpdates(manual = true) }) { Text("Controlla ora") }
     }

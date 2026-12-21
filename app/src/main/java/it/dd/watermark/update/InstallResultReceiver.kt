@@ -24,13 +24,13 @@ class InstallResultReceiver : BroadcastReceiver() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)) ?: return
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val started = runCatching { context.startActivity(confirm) }.isSuccess
+                // Non si apre da qui (sfondo): la mostra l'app in primo piano, o la notifica.
+                Updater.setState(UpdateState.NeedsConfirm(confirm))
                 notifyConfirm(context, confirm)
-                if (started) Updater.setState(UpdateState.Installing)
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.setState(UpdateState.UpToDate)
-            else -> Updater.setState(UpdateState.Error(
-                intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "installazione annullata"))
+            else -> Updater.fallbackToManual(context,
+                intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "installazione annullata")
         }
     }
 
