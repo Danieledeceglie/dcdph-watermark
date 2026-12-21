@@ -3,6 +3,12 @@ package it.dd.watermark.ui
 import android.content.Intent
 import android.net.Uri
 import android.util.Size
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.unit.sp
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -131,14 +137,15 @@ internal fun HomeTab(
     var sharing by remember { mutableStateOf<Uri?>(null) }
     sharing?.let { uri -> ShareDialog(vm, ui, uri, ui.tags[uri.toString()]) { sharing = null } }
 
-    val actions = listOf(
-        HomeAction(Tab.WATERMARK, "Logo e stile",
-            ui.activeLogo?.removeSuffix(".png") ?: "Scegli il logo", Icons.Rounded.Palette, warn = ui.logo == null),
-        HomeAction(Tab.AUTO, "Automatico",
-            if (ui.monitoring) "Attivo · ${ui.sources.size} album" else "In pausa", Icons.Rounded.AutoMode,
-            warn = ui.sources.isEmpty()),
-        HomeAction(Tab.BATCH, "Elabora foto", "Foto già scattate", Icons.Rounded.AddPhotoAlternate),
-        HomeAction(Tab.SHARE, "Tagga e invia", "WhatsApp, sito, Drive", Icons.AutoMirrored.Rounded.Send),
+    val main = listOf(
+        HomeAction(Tab.BATCH, "Elabora foto", "Già scattate", Icons.Rounded.AddPhotoAlternate),
+        HomeAction(Tab.SHARE, "Tagga e invia", "WhatsApp · sito · Drive", Icons.AutoMirrored.Rounded.Send),
+        HomeAction(Tab.WATERMARK, "Logo e stile", ui.activeLogo?.removeSuffix(".png") ?: "Scegli il logo",
+            Icons.Rounded.Palette, warn = ui.logo == null),
+        HomeAction(Tab.AUTO, "Automatico", if (ui.monitoring) "Attivo · ${ui.sources.size} album" else "In pausa",
+            Icons.Rounded.AutoMode, warn = ui.sources.isEmpty()),
+    )
+    val more = listOf(
         HomeAction(Tab.HISTORY, "Storico", "${ui.processedCount} foto elaborate", Icons.Rounded.History),
         HomeAction(null, "Galleria", "Album \"${ui.outputAlbum}\"", Icons.Rounded.Collections) {
             runCatching {
@@ -148,97 +155,227 @@ internal fun HomeTab(
         },
         HomeAction(Tab.HYPEROS, "HyperOS", if (batteryOk) "Configurato" else "Da completare",
             Icons.Rounded.BatteryChargingFull, warn = !batteryOk),
-        HomeAction(Tab.SETTINGS, "Impostazioni", "Album, aggiornamenti, tema", Icons.Rounded.Settings),
+        HomeAction(Tab.SETTINGS, "Impostazioni", "Sito, Drive, aggiornamenti", Icons.Rounded.Settings),
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        HeroCard(ui, engine, canEnable) { enable ->
+    Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        HeroPista(ui, engine, canEnable, onSettings = { navigate(Tab.SETTINGS) }) { enable ->
             if (!vm.setMonitoring(enable)) vm.toast("Android ha impedito l'avvio del servizio: riprova")
         }
 
-        actions.chunked(2).forEachIndexed { row, pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEachIndexed { col, a ->
-                    ActionTile(a, palette = (row * 2 + col) % 4, index = row * 2 + col) {
-                        a.onClick?.invoke() ?: a.tab?.let(navigate)
-                    }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-
-        if (ui.recentOutputs.isNotEmpty()) {
-            Section("Ultime foto con logo", "Tocca una foto per taggare il soggetto e inviarla.") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ui.recentOutputs.take(12), key = { it.toString() }) { uri ->
-                        Column(Modifier.width(132.dp)) {
-                            Thumb(uri, 132.dp) { sharing = uri }
-                            ui.tags[uri.toString()]?.first?.takeIf { it.isNotBlank() }?.let {
-                                Text("@ $it", style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val missing = !hasMedia || ui.logo == null || ui.sources.isEmpty() || !batteryOk
-        if (missing) Section("Da completare") {
-            if (!hasMedia) CheckItem("Accesso a tutte le foto", false) { ctx.startActivity(SystemHelpers.appDetails(ctx)) }
+        val missing = !hasMedia || ui.logo == null || ui.sources.isEmpty()
+        if (missing) Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Kicker("Per partire")
+            if (!hasMedia) CheckItem("Consenti l'accesso a tutte le foto", false) { ctx.startActivity(SystemHelpers.appDetails(ctx)) }
             if (ui.logo == null) CheckItem("Scegli il logo", false) { navigate(Tab.WATERMARK) }
-            if (ui.sources.isEmpty()) CheckItem("Seleziona gli album sorgente", false) { navigate(Tab.AUTO) }
-            if (!batteryOk) CheckItem("Batteria senza restrizioni (HyperOS)", false) { navigate(Tab.HYPEROS) }
+            if (ui.sources.isEmpty()) CheckItem("Seleziona gli album da controllare", false) { navigate(Tab.AUTO) }
+        }
+
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            main.chunked(2).forEachIndexed { row, pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEachIndexed { col, a ->
+                        val i = row * 2 + col
+                        ActionTile(a, accent = i == 0, index = i) { a.onClick?.invoke() ?: a.tab?.let(navigate) }
+                    }
+                }
+            }
+        }
+
+        if (ui.recentOutputs.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Bottom) {
+                Text("ULTIME FOTO", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+                Text("TUTTE →", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { navigate(Tab.SHARE) }.padding(8.dp))
+            }
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(ui.recentOutputs.take(12), key = { it.toString() }) { uri ->
+                    PhotoCard(uri, ui.tags[uri.toString()]?.first, ui.published[uri.toString()]) { sharing = uri }
+                }
+            }
+        }
+
+        Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+            more.forEachIndexed { i, a ->
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 68.dp))
+                ListRow(a) { a.onClick?.invoke() ?: a.tab?.let(navigate) }
+            }
         }
     }
 }
 
 @Composable
-private fun RowScope.ActionTile(a: HomeAction, palette: Int, index: Int, onClick: () -> Unit) {
+private fun Kicker(text: String) = Text(text.uppercase(), style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.secondary, letterSpacing = 2.sp)
+
+/** Copertina della Home: l'ultima foto con il logo a tutto schermo, stato del servizio e interruttore. */
+@Composable
+private fun HeroPista(ui: UiState, engine: EngineState, canEnable: Boolean, onSettings: () -> Unit, onToggle: (Boolean) -> Unit) {
+    val ctx = LocalContext.current
+    val active = ui.monitoring
+    val count by animateIntAsState(ui.processedCount, tween(900, easing = FastOutSlowInEasing), label = "conteggio")
+    val cover = ui.recentOutputs.firstOrNull()
+    var bg by remember(cover) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(cover) {
+        bg = cover?.let { u ->
+            withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.loadThumbnail(u, Size(1080, 1080), null).asImageBitmap() }.getOrNull()
+            }
+        }
+    }
+    val zoom = rememberInfiniteTransition(label = "kenburns")
+    val scale by zoom.animateFloat(1f, 1.08f, infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Reverse), label = "s")
+
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)).background(Pista.Navy)
+    ) {
+        if (bg != null) {
+            Image(bg!!, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize().graphicsLayer { scaleX = scale; scaleY = scale })
+        } else {
+            Image(painterResource(R.mipmap.ic_launcher_fg), contentDescription = null,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp).size(260.dp).graphicsLayer { alpha = 0.08f })
+        }
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            0f to Pista.Navy.copy(alpha = 0.55f), 0.35f to Pista.Navy.copy(alpha = 0.25f), 1f to Pista.Navy)))
+
+        Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.mipmap.ic_launcher_fg), contentDescription = null, Modifier.size(44.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("DCD WATERMARK", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 2.sp, fontSize = 15.sp,
+                    modifier = Modifier.weight(1f))
+                IconButton(onClick = onSettings, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f))) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Impostazioni", tint = Color.White)
+                }
+            }
+            Spacer(Modifier.height(96.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp)) {
+                PulseDot(active)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    when {
+                        engine.running -> "ELABORAZIONE ${engine.done + 1} DI ${engine.total}"
+                        active -> "LIVE · IN ATTESA DI SCATTI"
+                        else -> "IN PAUSA"
+                    },
+                    color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.5.sp
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("OGNI SCATTO,", color = Color.White, fontFamily = Outfit, fontWeight = FontWeight.Black, fontSize = 44.sp, lineHeight = 42.sp)
+            Text("IL TUO LOGO.", color = Pista.Red, fontFamily = Outfit, fontWeight = FontWeight.Black, fontSize = 44.sp, lineHeight = 42.sp)
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("$count", color = Color.White, fontFamily = Outfit, fontWeight = FontWeight.Black, fontSize = 56.sp, lineHeight = 52.sp)
+                Spacer(Modifier.width(10.dp))
+                Text("FOTO\nCON IL LOGO", color = Pista.Mute, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp,
+                    letterSpacing = 1.sp, modifier = Modifier.padding(bottom = 6.dp))
+            }
+            if (engine.running) {
+                Spacer(Modifier.height(12.dp))
+                LinearProgressIndicator(
+                    progress = { if (engine.total == 0) 0f else engine.done.toFloat() / engine.total },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape), color = Pista.Red, trackColor = Color.White.copy(alpha = 0.2f)
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = { onToggle(!active) },
+                enabled = active || canEnable,
+                modifier = Modifier.fillMaxWidth().height(60.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (active) Color.White else Pista.Red,
+                    contentColor = if (active) Pista.Navy else Color.White,
+                    disabledContainerColor = Color.White.copy(alpha = 0.12f),
+                    disabledContentColor = Color.White.copy(alpha = 0.5f),
+                )
+            ) {
+                Text(if (active) "METTI IN PAUSA" else "ATTIVA IL WATERMARK", fontWeight = FontWeight.Black, letterSpacing = 1.sp, fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ActionTile(a: HomeAction, accent: Boolean, index: Int, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    // Entrata a cascata e leggera compressione al tocco.
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        delay(50L * index)
+        delay(60L * index)
         appear.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
     }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressed) 0.95f else 1f, spring(stiffness = Spring.StiffnessMedium), label = "press")
-    val (bg, fg) = when (palette) {
-        0 -> cs.primaryContainer to cs.onPrimaryContainer
-        1 -> cs.secondaryContainer to cs.onSecondaryContainer
-        2 -> cs.tertiaryContainer to cs.onTertiaryContainer
-        else -> cs.surfaceContainerHigh to cs.onSurface
-    }
+    val bg = if (accent) Pista.Red else cs.surfaceContainerLow
+    val fg = if (accent) Color.White else cs.onSurface
     Card(
         onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() },
         interactionSource = interaction,
-        modifier = Modifier.weight(1f).height(128.dp).graphicsLayer {
+        modifier = Modifier.weight(1f).height(148.dp).graphicsLayer {
             alpha = appear.value
             translationY = (1f - appear.value) * 48.dp.toPx()
             scaleX = pressScale * (0.92f + 0.08f * appear.value)
             scaleY = scaleX
         },
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = bg, contentColor = fg)
     ) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(fg.copy(alpha = 0.12f)),
+                    Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
+                        .background(if (accent) Color.White.copy(alpha = 0.2f) else Pista.Red.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
-                ) { Icon(a.icon, contentDescription = null, modifier = Modifier.size(26.dp)) }
+                ) { Icon(a.icon, contentDescription = null, tint = if (accent) Color.White else Pista.Red, modifier = Modifier.size(26.dp)) }
                 Spacer(Modifier.weight(1f))
-                if (a.warn) Box(Modifier.size(10.dp).clip(CircleShape).background(cs.error))
+                if (a.warn) Box(Modifier.size(10.dp).clip(CircleShape).background(if (accent) Color.White else cs.error))
             }
             Column {
-                Text(a.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(a.title.uppercase(), fontWeight = FontWeight.Black, fontSize = 17.sp, lineHeight = 18.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(a.subtitle, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.75f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+@Composable
+private fun ListRow(a: HomeAction, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center) { Icon(a.icon, contentDescription = null, modifier = Modifier.size(22.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.title, fontWeight = FontWeight.Bold)
+            Text(a.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (a.warn) Box(Modifier.padding(end = 8.dp).size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Foto grande del carosello, con soggetto e stato di pubblicazione. */
+@Composable
+private fun PhotoCard(uri: Uri, subject: String?, published: Pair<Boolean, Boolean>?, onClick: () -> Unit) {
+    Box(Modifier.size(width = 168.dp, height = 224.dp).clip(RoundedCornerShape(18.dp))) {
+        Thumb(uri, null, onClick)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Pista.Navy.copy(alpha = 0.9f))))
+        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+            if (!subject.isNullOrBlank()) Text(subject, color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull("SITO".takeIf { published?.first == true }, "DRIVE".takeIf { published?.second == true })
+                    .joinToString(" · ").ifEmpty { "TOCCA PER INVIARE" },
+                color = if (published?.first == true || published?.second == true) Pista.Live else Pista.Mute,
+                fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+            )
         }
     }
 }
@@ -274,90 +411,11 @@ internal fun ShareTab(vm: MainViewModel, ui: UiState) {
 }
 
 @Composable
-private fun HeroCard(ui: UiState, engine: EngineState, canEnable: Boolean, onToggle: (Boolean) -> Unit) {
-    val active = ui.monitoring
-    val count by animateIntAsState(ui.processedCount, tween(900, easing = FastOutSlowInEasing), label = "conteggio")
-    // Riflesso ambra che si muove lentamente sullo sfondo quando il servizio è attivo.
-    val glow = rememberInfiniteTransition(label = "glow")
-    val shift by glow.animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse), label = "shift")
-    Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(BrandDark, Color(0xFF3A2C1E))))
-            .drawBehind {
-                val c = Offset(size.width * (0.55f + 0.4f * (if (active) shift else 0.6f)), size.height * 0.1f)
-                drawCircle(Brush.radialGradient(listOf(BrandAmber.copy(alpha = if (active) 0.35f else 0.18f), Color.Transparent),
-                    center = c, radius = size.width * 0.7f), radius = size.width * 0.7f, center = c)
-            }
-            .padding(22.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.mipmap.ic_launcher_fg), contentDescription = null, Modifier.size(68.dp))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("DCD Watermark", color = Color.White, style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold)
-                    Text("Il tuo logo su ogni scatto", color = Color.White.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.bodyMedium)
-                }
-                Spacer(Modifier.weight(1f))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("$count", color = BrandAmber, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text("foto", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PulseDot(active)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    when {
-                        engine.running -> "Elaborazione ${engine.done + 1} di ${engine.total}"
-                        active -> "Monitoraggio attivo · in attesa di nuove foto"
-                        else -> "Monitoraggio in pausa"
-                    },
-                    color = Color.White, style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            if (engine.running) {
-                LinearProgressIndicator(
-                    progress = { if (engine.total == 0) 0f else engine.done.toFloat() / engine.total },
-                    modifier = Modifier.fillMaxWidth(), color = BrandAmber, trackColor = Color.White.copy(alpha = 0.2f)
-                )
-                engine.current?.let {
-                    Text(it, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            } else engine.lastMessage?.let {
-                Text(it, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Button(
-                onClick = { onToggle(!active) },
-                enabled = active || canEnable,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (active) Color.White.copy(alpha = 0.14f) else BrandAmber,
-                    contentColor = if (active) Color.White else BrandDark,
-                    disabledContainerColor = Color.White.copy(alpha = 0.08f),
-                    disabledContentColor = Color.White.copy(alpha = 0.4f),
-                )
-            ) {
-                Text(if (active) "Metti in pausa" else "Attiva watermark automatico", fontWeight = FontWeight.SemiBold)
-            }
-            if (!active && !canEnable) {
-                Text("Completa la configurazione qui sotto per attivarlo.", color = Color.White.copy(alpha = 0.6f),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
-
-@Composable
 private fun CheckItem(label: String, ok: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.surfaceContainerLow)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(if (ok) Icons.Default.CheckCircle else Icons.Default.Warning, contentDescription = null,

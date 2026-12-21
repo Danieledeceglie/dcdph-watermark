@@ -109,11 +109,16 @@ class Prefs(context: Context) {
         get() = sp.getString("drive_folder", "DCD Watermark") ?: "DCD Watermark"
         set(v) = sp.edit().putString("drive_folder", v.trim().ifEmpty { "DCD Watermark" }).apply()
 
+    /** Primo avvio guidato completato. */
+    var onboardingDone: Boolean
+        get() = sp.getBoolean("onboarding_done", false)
+        set(v) = sp.edit().putBoolean("onboarding_done", v).apply()
+
     var jpegQuality: Int
         get() = sp.getInt("jpeg_quality", 95)
         set(v) = sp.edit().putInt("jpeg_quality", v.coerceIn(70, 100)).apply()
 
     var themeMode: ThemeMode
-        get() = runCatching { ThemeMode.valueOf(sp.getString("theme", null)!!) }.getOrDefault(ThemeMode.SYSTEM)
+        get() = runCatching { ThemeMode.valueOf(sp.getString("theme", null)!!) }.getOrDefault(ThemeMode.DARK)
         set(v) = sp.edit().putString("theme", v.name).apply()
 }

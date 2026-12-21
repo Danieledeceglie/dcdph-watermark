@@ -72,7 +72,8 @@ data class UiState(
     val jpegQuality: Int = 95,
     val outputAlbum: String = "",
     val autoUpdate: Boolean = true,
-    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val theme: ThemeMode = ThemeMode.DARK,
+    val onboardingDone: Boolean = true,
     val message: String? = null,
 )
 
@@ -82,7 +83,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProcessedStore.get(ctx)
     private val _ui = MutableStateFlow(
         UiState(config = prefs.config, monitoring = prefs.monitoringEnabled, sources = prefs.sourceBuckets,
-            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode, outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate,
+            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode, onboardingDone = prefs.onboardingDone, outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate,
             site = SiteSettings(prefs.siteUrl, prefs.siteToken, prefs.siteMaxSide),
             drive = DriveSettings(prefs.driveUrl, prefs.driveUser, prefs.drivePass, prefs.driveFolder))
     )
@@ -351,6 +352,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (r.isSuccess) withContext(Dispatchers.IO) { store.markPublished(photo.toString(), drive = true) }
         refreshStats()
         return r.fold({ "Salvata su Aruba Drive: $it" }, { "Drive: ${it.message}" })
+    }
+
+    fun finishOnboarding(activate: Boolean) {
+        prefs.onboardingDone = true
+        _ui.update { it.copy(onboardingDone = true) }
+        if (activate && !setMonitoring(true)) toast("Android ha impedito l'avvio del servizio: riprova dalla Home")
     }
 
     fun setQuality(q: Int) { prefs.jpegQuality = q; _ui.update { it.copy(jpegQuality = q) } }

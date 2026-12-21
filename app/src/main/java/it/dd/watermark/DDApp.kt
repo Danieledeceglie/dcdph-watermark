@@ -12,7 +12,7 @@ class DDApp : Application() {
         Notifications.createChannels(this)
         seedBundledLogos()
         if (Prefs(this).monitoringEnabled) ScanWorkers.schedule(this)
-        if (Prefs(this).autoUpdate) UpdateWorker.schedule(this)
+        if (Prefs(this).autoUpdate) runCatching { UpdateWorker.schedule(this) }
     }
 
     /** Copia i loghi inclusi nell'APK (assets/logos) nella libreria, una volta per versione del pacchetto loghi. */

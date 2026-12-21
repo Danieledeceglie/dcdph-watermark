@@ -99,6 +99,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -142,7 +143,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     LaunchedEffect(perm) { vm.onPermissionsChanged(SystemHelpers.hasFullMediaAccess(ctx)) }
     LaunchedEffect(Unit) { vm.checkUpdates(manual = false) }
     LaunchedEffect(Unit) {
-        if (!SystemHelpers.hasFullMediaAccess(ctx)) permLauncher.launch(SystemHelpers.requestedPermissions())
+        if (ui.onboardingDone && !SystemHelpers.hasFullMediaAccess(ctx)) permLauncher.launch(SystemHelpers.requestedPermissions())
     }
     LaunchedEffect(ui.message) {
         ui.message?.let { snackbar.showSnackbar(it); vm.toast(null) }
@@ -174,9 +175,15 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
         )
     }
 
+    val hasMediaTop = remember(perm) { SystemHelpers.hasFullMediaAccess(ctx) }
+    if (!ui.onboardingDone) {
+        Onboarding(vm, ui, hasMediaTop, perm) { permLauncher.launch(SystemHelpers.requestedPermissions()) }
+        return
+    }
+
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
+            if (tab != Tab.HOME) CenterAlignedTopAppBar(
                 navigationIcon = {
                     if (tab != Tab.HOME) IconButton(onClick = { tab = Tab.HOME }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Indietro")
@@ -189,7 +196,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                         }
                         Spacer(Modifier.width(10.dp))
                         Text("DCD Watermark", fontWeight = FontWeight.SemiBold)
-                    } else Text(tab.label, fontWeight = FontWeight.SemiBold)
+                    } else Text(tab.label.uppercase(), fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                 }
             )
         },
@@ -208,13 +215,15 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
         ) { page ->
             LazyColumn(
                 Modifier.fillMaxSize().padding(pad),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = if (page == Tab.HOME) PaddingValues(bottom = 32.dp) else PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (!hasMedia) item {
+                if (!hasMedia && page != Tab.HOME) item {
+                    Box(Modifier.padding(horizontal = if (page == Tab.HOME) 16.dp else 0.dp).padding(top = if (page == Tab.HOME) 40.dp else 0.dp)) {
                     PermissionCard(partial,
                         onRequest = { permLauncher.launch(SystemHelpers.requestedPermissions()) },
                         onSettings = { ctx.startActivity(SystemHelpers.appDetails(ctx)) })
+                    }
                 }
                 when (page) {
                     Tab.HOME -> item { HomeTab(vm, ui, engine, hasMedia, perm) { tab = it } }
@@ -242,7 +251,7 @@ internal fun Section(title: String, subtitle: String? = null, content: @Composab
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(title.uppercase(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             content()
         }
