@@ -9,7 +9,7 @@ data class LogEntry(val name: String, val ok: Boolean, val message: String?, val
 
 /** Registro delle foto già elaborate: impedisce i duplicati anche tra servizio, worker e riavvii. */
 class ProcessedStore private constructor(ctx: Context) :
-    SQLiteOpenHelper(ctx, "processed.db", null, 2) {
+    SQLiteOpenHelper(ctx, "processed.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -21,17 +21,45 @@ class ProcessedStore private constructor(ctx: Context) :
     }
 
     private fun createTags(db: SQLiteDatabase) =
-        db.execSQL("CREATE TABLE IF NOT EXISTS tags (output_uri TEXT PRIMARY KEY, subject TEXT, phone TEXT, at INTEGER)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS tags (output_uri TEXT PRIMARY KEY, subject TEXT, phone TEXT, at INTEGER, site_url TEXT, drive_at INTEGER)")
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createTags(db)
+        else if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE tags ADD COLUMN site_url TEXT")
+            db.execSQL("ALTER TABLE tags ADD COLUMN drive_at INTEGER")
+        }
+    }
+
+    /** Segna una copia come pubblicata sul sito o salvata sul Drive (crea la riga se manca). */
+    @Synchronized
+    fun markPublished(outputUri: String, siteUrl: String? = null, drive: Boolean = false) {
+        val db = writableDatabase
+        db.execSQL("INSERT OR IGNORE INTO tags (output_uri, subject, at) VALUES (?, '', ?)",
+            arrayOf<Any>(outputUri, System.currentTimeMillis()))
+        val v = ContentValues()
+        if (siteUrl != null) v.put("site_url", siteUrl)
+        if (drive) v.put("drive_at", System.currentTimeMillis())
+        if (v.size() > 0) db.update("tags", v, "output_uri=?", arrayOf(outputUri))
+    }
+
+    /** output_uri -> (pubblicata sul sito, salvata sul Drive) */
+    fun publishState(): Map<String, Pair<Boolean, Boolean>> {
+        val out = HashMap<String, Pair<Boolean, Boolean>>()
+        readableDatabase.query("tags", arrayOf("output_uri", "site_url", "drive_at"), null, null, null, null, null).use { c ->
+            while (c.moveToNext()) out[c.getString(0)] = !c.isNull(1) to !c.isNull(2)
+        }
+        return out
     }
 
     @Synchronized
     fun setTag(outputUri: String, subject: String, phone: String?) {
-        writableDatabase.insertWithOnConflict("tags", null, ContentValues().apply {
-            put("output_uri", outputUri); put("subject", subject); put("phone", phone); put("at", System.currentTimeMillis())
-        }, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        db.execSQL("INSERT OR IGNORE INTO tags (output_uri, subject, at) VALUES (?, '', ?)",
+            arrayOf<Any>(outputUri, System.currentTimeMillis()))
+        db.update("tags", ContentValues().apply {
+            put("subject", subject); put("phone", phone); put("at", System.currentTimeMillis())
+        }, "output_uri=?", arrayOf(outputUri))
     }
 
     /** output_uri -> (soggetto, telefono) */

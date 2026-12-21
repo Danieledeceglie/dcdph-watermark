@@ -83,7 +83,7 @@ HyperOS chiude in modo aggressivo le app in background. Nella scheda *Automatico
 | `FOREGROUND_SERVICE_DATA_SYNC` | richiesto dalla libreria WorkManager |
 | `RECEIVE_BOOT_COMPLETED` | riattivare il monitoraggio dopo il riavvio |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | chiedere l'esclusione dall'ottimizzazione batteria |
-| `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | aggiornamento automatico da GitHub |
+| `INTERNET` (anche sito e Drive), `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | aggiornamento automatico da GitHub |
 
 La scrittura in `DCIM/DCD Watermark` non richiede permessi: l'app crea i file tramite MediaStore.
 
@@ -109,6 +109,27 @@ La scrittura in `DCIM/DCD Watermark` non richiede permessi: l'app crea i file tr
 - **Monitoraggio dal momento dell'attivazione**: le foto precedenti si elaborano dalla scheda *Elabora*.
 - **Risoluzione del logo**: i loghi inclusi sono larghi circa 800-900 px. Su una foto da 50 MP con dimensione al 20% il logo viene ingrandito di circa 1,4×. Per la massima nitidezza importa un PNG largo almeno 2000 px.
 - **Firma APK**: `signing/dcd-watermark.p12` è cifrato. La password esiste solo nel Secret GitHub `DCD_KEYSTORE_PASSWORD` (Settings → Secrets and variables → Actions). Senza il Secret la CI compila e testa ma non pubblica la Release. **Conserva la password anche altrove**: se va persa, gli aggiornamenti automatici non funzioneranno più e servirà una reinstallazione.
+
+## Galleria del sito e Aruba Drive
+
+### Sito (hosting Aruba con PHP)
+1. Carica la cartella `server/galleria/` nella radice del sito (File Manager di Aruba o FTP), per esempio come `www.danieledeceglie.it/galleria/`.
+2. Copia `config.example.php` in `config.php` e incolla il **token segreto** (almeno 24 caratteri). `config.php` non è nel repository.
+3. Assicurati che la cartella `galleria/foto/` sia scrivibile (permessi 755).
+4. Nell'app: *Impostazioni → Galleria del sito* → indirizzo `www.danieledeceglie.it/galleria` + token → **Salva e prova**.
+5. Da *Tagga e invia* tocca **Sul sito**: la foto compare in `www.danieledeceglie.it/galleria/` con il nome del soggetto (filtro per soggetto, ingrandimento, scorrimento).
+
+Sicurezza: senza token il server rifiuta tutto; accetta solo immagini vere (controllo del contenuto, non dell'estensione); nella cartella `foto/` l'esecuzione di codice è disattivata; `config.php` e `gallery.json` non sono accessibili dal web. Le foto per il sito sono ridimensionate (1600/2560 px o originale) e **senza EXIF/GPS**.
+
+Per collegarla al resto del sito basta un link a `/galleria/` nel menu.
+
+### Aruba Drive (WebDAV)
+1. Nel Drive web apri *Impostazioni file* (in basso a sinistra) e copia l'**indirizzo WebDAV**.
+2. *Impostazioni personali → Sicurezza → Crea nuova password per app* (non usare la password principale).
+3. Nell'app: *Impostazioni → Aruba Drive* → indirizzo WebDAV, nome utente, password per app, cartella → **Salva e prova**.
+4. Da *Tagga e invia* tocca **Su Drive**: la copia viene salvata a piena risoluzione con tutti gli EXIF.
+
+Le credenziali restano nella memoria privata dell'app sul telefono.
 
 ## Compilazione
 

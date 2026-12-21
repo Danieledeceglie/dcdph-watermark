@@ -20,6 +20,7 @@ import it.dd.watermark.media.MediaRepository
 import it.dd.watermark.service.MonitorService
 import it.dd.watermark.service.ScanWorkers
 import it.dd.watermark.share.WhatsAppShare
+import it.dd.watermark.publish.Publisher
 import it.dd.watermark.update.UpdateState
 import it.dd.watermark.update.UpdateWorker
 import it.dd.watermark.update.Updater
@@ -33,6 +34,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
+
+data class SiteSettings(val url: String = "", val token: String = "", val maxSide: Int = 2560) {
+    val configured get() = url.isNotBlank() && token.length >= 24
+}
+
+data class DriveSettings(val url: String = "", val user: String = "", val pass: String = "", val folder: String = "DCD Watermark") {
+    val configured get() = url.isNotBlank() && user.isNotBlank() && pass.isNotBlank()
+}
 
 data class AlbumUi(val album: Album, val pending: Int)
 
@@ -51,6 +60,10 @@ data class UiState(
     val processedCount: Int = 0,
     val recentOutputs: List<Uri> = emptyList(),
     val tags: Map<String, Pair<String, String?>> = emptyMap(),
+    /** output_uri -> (sul sito, sul Drive) */
+    val published: Map<String, Pair<Boolean, Boolean>> = emptyMap(),
+    val site: SiteSettings = SiteSettings(),
+    val drive: DriveSettings = DriveSettings(),
     val log: List<LogEntry> = emptyList(),
     val jpegQuality: Int = 95,
     val outputAlbum: String = "",
@@ -65,7 +78,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val store = ProcessedStore.get(ctx)
     private val _ui = MutableStateFlow(
         UiState(config = prefs.config, monitoring = prefs.monitoringEnabled, sources = prefs.sourceBuckets,
-            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode, outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate)
+            jpegQuality = prefs.jpegQuality, theme = prefs.themeMode, outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate,
+            site = SiteSettings(prefs.siteUrl, prefs.siteToken, prefs.siteMaxSide),
+            drive = DriveSettings(prefs.driveUrl, prefs.driveUser, prefs.drivePass, prefs.driveFolder))
     )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
     private var hasMediaPermission = false
@@ -107,8 +122,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val (count, log, recent) = withContext(Dispatchers.IO) {
             Triple(store.countDone(), store.recent(), store.recentOutputs(30).map(Uri::parse))
         }
-        val tags = withContext(Dispatchers.IO) { store.tags() }
-        _ui.update { it.copy(processedCount = count, log = log, recentOutputs = recent, tags = tags) }
+        val (tags, published) = withContext(Dispatchers.IO) { store.tags() to store.publishState() }
+        _ui.update { it.copy(processedCount = count, log = log, recentOutputs = recent, tags = tags, published = published) }
     }
 
     fun updateConfig(cfg: WatermarkConfig) {
@@ -235,7 +250,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setOutputAlbum(name: String) {
         prefs.outputAlbum = name
-        _ui.update { it.copy(outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate) }
+        _ui.update { it.copy(outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate,
+            site = SiteSettings(prefs.siteUrl, prefs.siteToken, prefs.siteMaxSide),
+            drive = DriveSettings(prefs.driveUrl, prefs.driveUser, prefs.drivePass, prefs.driveFolder)) }
         toast("Le nuove copie andranno nell'album \"${prefs.outputAlbum}\" (DCIM/${prefs.outputAlbum})")
         refreshAlbums()
     }
@@ -269,6 +286,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshStats()
         return WhatsAppShare.buildIntent(ctx, photo, caption, phone)
+    }
+
+    // ---------------------------------------------------------------- Sito e Aruba Drive
+
+    fun saveSite(s: SiteSettings) {
+        prefs.siteUrl = s.url; prefs.siteToken = s.token; prefs.siteMaxSide = s.maxSide
+        _ui.update { it.copy(site = SiteSettings(prefs.siteUrl, prefs.siteToken, prefs.siteMaxSide)) }
+    }
+
+    fun saveDrive(d: DriveSettings) {
+        prefs.driveUrl = d.url; prefs.driveUser = d.user; prefs.drivePass = d.pass; prefs.driveFolder = d.folder
+        _ui.update { it.copy(drive = DriveSettings(prefs.driveUrl, prefs.driveUser, prefs.drivePass, prefs.driveFolder)) }
+    }
+
+    fun testSite() = viewModelScope.launch {
+        toast("Verifico il sito…")
+        toast(Publisher.pingSite(ctx).fold({ it }, { "Sito: ${it.message}" }))
+    }
+
+    fun testDrive() = viewModelScope.launch {
+        toast("Verifico Aruba Drive…")
+        toast(Publisher.pingDrive(ctx).fold({ it }, { "Drive: ${it.message}" }))
+    }
+
+    /** Pubblica la copia sul sito; salva anche il soggetto. Restituisce un messaggio per l'utente. */
+    suspend fun publishSite(photo: Uri, subject: String, caption: String): String {
+        if (subject.isNotBlank()) withContext(Dispatchers.IO) { store.setTag(photo.toString(), subject.trim(), null) }
+        val r = Publisher.publishToSite(ctx, photo, subject.trim(), caption)
+        r.getOrNull()?.let { url -> withContext(Dispatchers.IO) { store.markPublished(photo.toString(), siteUrl = url) } }
+        refreshStats()
+        return r.fold({ "Pubblicata nella galleria del sito" }, { "Sito: ${it.message}" })
+    }
+
+    suspend fun saveToDrive(photo: Uri): String {
+        val r = Publisher.saveToDrive(ctx, photo)
+        if (r.isSuccess) withContext(Dispatchers.IO) { store.markPublished(photo.toString(), drive = true) }
+        refreshStats()
+        return r.fold({ "Salvata su Aruba Drive: $it" }, { "Drive: ${it.message}" })
     }
 
     fun setQuality(q: Int) { prefs.jpegQuality = q; _ui.update { it.copy(jpegQuality = q) } }

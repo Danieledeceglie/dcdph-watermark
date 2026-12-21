@@ -85,6 +85,30 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_update", true)
         set(v) = sp.edit().putBoolean("auto_update", v).apply()
 
+    // ---- Galleria del sito (upload.php) e Aruba Drive (WebDAV). Restano nella memoria privata dell'app.
+    var siteUrl: String
+        get() = sp.getString("site_url", "") ?: ""
+        set(v) = sp.edit().putString("site_url", v.trim()).apply()
+    var siteToken: String
+        get() = sp.getString("site_token", "") ?: ""
+        set(v) = sp.edit().putString("site_token", v.trim()).apply()
+    /** Lato lungo delle foto pubblicate sul sito (0 = originale). */
+    var siteMaxSide: Int
+        get() = sp.getInt("site_max_side", 2560)
+        set(v) = sp.edit().putInt("site_max_side", v).apply()
+    var driveUrl: String
+        get() = sp.getString("drive_url", "") ?: ""
+        set(v) = sp.edit().putString("drive_url", v.trim()).apply()
+    var driveUser: String
+        get() = sp.getString("drive_user", "") ?: ""
+        set(v) = sp.edit().putString("drive_user", v.trim()).apply()
+    var drivePass: String
+        get() = sp.getString("drive_pass", "") ?: ""
+        set(v) = sp.edit().putString("drive_pass", v).apply()
+    var driveFolder: String
+        get() = sp.getString("drive_folder", "DCD Watermark") ?: "DCD Watermark"
+        set(v) = sp.edit().putString("drive_folder", v.trim().ifEmpty { "DCD Watermark" }).apply()
+
     var jpegQuality: Int
         get() = sp.getInt("jpeg_quality", 95)
         set(v) = sp.edit().putInt("jpeg_quality", v.coerceIn(70, 100)).apply()

@@ -105,6 +105,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.dd.watermark.core.AdaptiveTone
 import it.dd.watermark.core.Anchor
 import it.dd.watermark.core.LogoColor
+import it.dd.watermark.core.Endpoints
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import it.dd.watermark.core.PatternGeometry
 import it.dd.watermark.core.Placement
 import it.dd.watermark.core.ToneSampler
@@ -551,6 +557,8 @@ internal fun HyperOsTab(perm: Int) {
 internal fun SettingsTab(vm: MainViewModel, ui: UiState) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutputAlbumSection(ui.outputAlbum, vm::setOutputAlbum)
+        SiteSection(ui.site, vm)
+        DriveSection(ui.drive, vm)
         UpdateSection(ui.autoUpdate, vm)
         Section("Impostazioni") {
             LabeledSlider("Qualità JPEG", "${ui.jpegQuality}", ui.jpegQuality.toFloat(), 80f..100f) { vm.setQuality(it.roundToInt()) }
@@ -561,6 +569,59 @@ internal fun SettingsTab(vm: MainViewModel, ui: UiState) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SiteSection(current: SiteSettings, vm: MainViewModel) {
+    var url by rememberSaveable(current.url) { mutableStateOf(current.url) }
+    var token by rememberSaveable(current.token) { mutableStateOf(current.token) }
+    var maxSide by rememberSaveable(current.maxSide) { mutableIntStateOf(current.maxSide) }
+    Section("Galleria del sito",
+        "Indirizzo della cartella \"galleria\" caricata sul tuo sito e token segreto (in config.php). " +
+            "Le foto pubblicate sono ridimensionate e senza dati GPS.") {
+        OutlinedTextField(url, { url = it }, label = { Text("Indirizzo (es. www.danieledeceglie.it/galleria)") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        OutlinedTextField(token, { token = it }, label = { Text("Token segreto") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        Text("Dimensione sul sito", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1600 to "1600 px", 2560 to "2560 px", 0 to "Originale").forEach { (v, l) ->
+                FilterChip(selected = maxSide == v, onClick = { maxSide = v }, label = { Text(l) })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.saveSite(SiteSettings(url, token, maxSide)); vm.testSite() },
+                enabled = url.isNotBlank() && token.isNotBlank()) { Text("Salva e prova") }
+            Endpoints.siteGallery(url)?.let { g ->
+                val ctx = LocalContext.current
+                OutlinedButton(onClick = {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(g)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }) { Text("Apri galleria") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DriveSection(current: DriveSettings, vm: MainViewModel) {
+    var url by rememberSaveable(current.url) { mutableStateOf(current.url) }
+    var user by rememberSaveable(current.user) { mutableStateOf(current.user) }
+    var pass by rememberSaveable(current.pass) { mutableStateOf(current.pass) }
+    var folder by rememberSaveable(current.folder) { mutableStateOf(current.folder) }
+    Section("Aruba Drive",
+        "Indirizzo WebDAV (nel Drive web: Impostazioni file, in basso a sinistra), nome utente e una password per app " +
+            "(Impostazioni personali → Sicurezza). Le foto vengono salvate a piena risoluzione.") {
+        OutlinedTextField(url, { url = it }, label = { Text("Indirizzo WebDAV") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(user, { user = it }, label = { Text("Nome utente") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(pass, { pass = it }, label = { Text("Password per app") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(folder, { folder = it }, label = { Text("Cartella nel Drive") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        Button(onClick = { vm.saveDrive(DriveSettings(url, user, pass, folder)); vm.testDrive() },
+            enabled = url.isNotBlank() && user.isNotBlank() && pass.isNotBlank()) { Text("Salva e prova") }
     }
 }
 

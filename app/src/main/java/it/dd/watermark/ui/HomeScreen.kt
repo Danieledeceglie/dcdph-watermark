@@ -127,7 +127,7 @@ internal fun HomeTab(
     val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
     val canEnable = hasMedia && ui.logo != null && ui.sources.isNotEmpty()
     var sharing by remember { mutableStateOf<Uri?>(null) }
-    sharing?.let { uri -> ShareDialog(vm, uri, ui.tags[uri.toString()]) { sharing = null } }
+    sharing?.let { uri -> ShareDialog(vm, ui, uri, ui.tags[uri.toString()]) { sharing = null } }
 
     val actions = listOf(
         HomeAction(Tab.WATERMARK, "Logo e stile",
@@ -136,7 +136,7 @@ internal fun HomeTab(
             if (ui.monitoring) "Attivo · ${ui.sources.size} album" else "In pausa", Icons.Rounded.AutoMode,
             warn = ui.sources.isEmpty()),
         HomeAction(Tab.BATCH, "Elabora foto", "Foto già scattate", Icons.Rounded.AddPhotoAlternate),
-        HomeAction(Tab.SHARE, "Tagga e invia", "Su WhatsApp", Icons.AutoMirrored.Rounded.Send),
+        HomeAction(Tab.SHARE, "Tagga e invia", "WhatsApp, sito, Drive", Icons.AutoMirrored.Rounded.Send),
         HomeAction(Tab.HISTORY, "Storico", "${ui.processedCount} foto elaborate", Icons.Rounded.History),
         HomeAction(null, "Galleria", "Album \"${ui.outputAlbum}\"", Icons.Rounded.Collections) {
             runCatching {
@@ -245,7 +245,7 @@ private fun RowScope.ActionTile(a: HomeAction, palette: Int, index: Int, onClick
 @Composable
 internal fun ShareTab(vm: MainViewModel, ui: UiState) {
     var sharing by remember { mutableStateOf<Uri?>(null) }
-    sharing?.let { uri -> ShareDialog(vm, uri, ui.tags[uri.toString()]) { sharing = null } }
+    sharing?.let { uri -> ShareDialog(vm, ui, uri, ui.tags[uri.toString()]) { sharing = null } }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Section("Scegli una foto", "Aggiungi il nome del soggetto e inviala su WhatsApp, anche direttamente nella sua chat.") {
             if (ui.recentOutputs.isEmpty()) {
@@ -387,12 +387,13 @@ private fun defaultCaption(subject: String) =
     "📷 Daniele de Ceglie" + (subject.trim().takeIf { it.isNotEmpty() }?.let { "\nEcco la tua foto, $it!" } ?: "")
 
 @Composable
-private fun ShareDialog(vm: MainViewModel, uri: Uri, existing: Pair<String, String?>?, onDismiss: () -> Unit) {
+private fun ShareDialog(vm: MainViewModel, ui: UiState, uri: Uri, existing: Pair<String, String?>?, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var subject by remember { mutableStateOf(existing?.first ?: "") }
     var phone by remember { mutableStateOf(existing?.second ?: "") }
     var customCaption by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
     val whatsapp = remember { WhatsAppShare.isAvailable(ctx) }
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         res.data?.data?.let { WhatsAppShare.readPickedPhone(ctx, it) }?.let { c ->
@@ -402,7 +403,7 @@ private fun ShareDialog(vm: MainViewModel, uri: Uri, existing: Pair<String, Stri
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tagga e invia") },
+        title = { Text("Tagga, pubblica e invia") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Thumb(uri, 200.dp) {
@@ -422,6 +423,28 @@ private fun ShareDialog(vm: MainViewModel, uri: Uri, existing: Pair<String, Stri
                 }) { Text("Scegli dalla rubrica") }
                 OutlinedTextField(customCaption ?: defaultCaption(subject), { customCaption = it },
                     label = { Text("Messaggio") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                val pub = ui.published[uri.toString()]
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = busy == null,
+                        onClick = {
+                            if (!ui.site.configured) { vm.toast("Configura la galleria del sito in Impostazioni"); return@OutlinedButton }
+                            busy = "sito"
+                            scope.launch {
+                                vm.toast(vm.publishSite(uri, subject, customCaption ?: defaultCaption(subject)))
+                                busy = null
+                            }
+                        }, modifier = Modifier.weight(1f)
+                    ) { Text(if (busy == "sito") "Invio…" else if (pub?.first == true) "Sul sito ✓" else "Sul sito") }
+                    OutlinedButton(
+                        enabled = busy == null,
+                        onClick = {
+                            if (!ui.drive.configured) { vm.toast("Configura Aruba Drive in Impostazioni"); return@OutlinedButton }
+                            busy = "drive"
+                            scope.launch { vm.toast(vm.saveToDrive(uri)); busy = null }
+                        }, modifier = Modifier.weight(1f)
+                    ) { Text(if (busy == "drive") "Invio…" else if (pub?.second == true) "Drive ✓" else "Su Drive") }
+                }
                 Text(
                     if (!whatsapp) "WhatsApp non trovato: si aprirà la condivisione di sistema."
                     else if (PhoneNumbers.forWhatsApp(phone) != null) "Si aprirà direttamente la chat di questo numero."
