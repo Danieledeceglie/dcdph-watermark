@@ -24,7 +24,9 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
-/** Pubblicazione sulla galleria del sito (upload.php) e copia su Aruba Drive (WebDAV). */
+data class SiteEvent(val slug: String, val title: String, val date: String, val photos: Int)
+
+/** Pubblicazione su danieledeceglie.it (Portfolio ed eventi) e copia su Aruba Drive (WebDAV). */
 object Publisher {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -33,42 +35,62 @@ object Publisher {
         .build()
     private val jpeg = "image/jpeg".toMediaType()
 
-    // ---------------------------------------------------------------- Sito
+    // ---------------------------------------------------------------- Sito danieledeceglie.it (api/dcd-app.php)
+
+    private fun api(p: Prefs, action: String) =
+        (Endpoints.siteApi(p.siteUrl) ?: error("indirizzo del sito mancante")) + "?action=$action"
 
     suspend fun pingSite(ctx: Context): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val p = Prefs(ctx)
-            val url = Endpoints.siteUpload(p.siteUrl) ?: error("indirizzo del sito mancante")
-            val req = Request.Builder().url("$url?action=ping").header("X-DCD-Token", p.siteToken).get().build()
+            val req = Request.Builder().url(api(p, "ping")).header("X-DCD-Token", p.siteToken).get().build()
             client.newCall(req).execute().use { r ->
-                val json = parse(r.body?.string(), r.code)
-                "Collegato: ${json.optInt("count")} foto in galleria, limite upload ${json.optString("upload_max")}"
+                val j = parse(r.body?.string(), r.code)
+                "Collegato a ${j.optString("site")}: ${j.optInt("portfolio")} foto nel Portfolio, " +
+                    "${j.optInt("events")} eventi. Limite invio: ${j.optString("upload_max")}"
             }
         }
     }
 
-    /** Ridimensiona (lato lungo [Prefs.siteMaxSide]) e senza EXIF: sul web non finiscono le coordinate GPS. */
-    suspend fun publishToSite(ctx: Context, photo: Uri, subject: String, caption: String): Result<String> =
+    suspend fun siteEvents(ctx: Context): Result<List<SiteEvent>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val p = Prefs(ctx)
+            val req = Request.Builder().url(api(p, "events")).header("X-DCD-Token", p.siteToken).get().build()
+            client.newCall(req).execute().use { r ->
+                val arr = parse(r.body?.string(), r.code).getJSONArray("events")
+                (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    SiteEvent(o.getString("slug"), o.optString("title"), o.optString("date"), o.optInt("photos"))
+                }
+            }
+        }
+    }
+
+    /**
+     * Pubblica nel Portfolio (2560 px) o in una galleria evento (dimensione da impostazioni).
+     * L'immagine viene sempre ricodificata: sul sito non finiscono EXIF e coordinate GPS.
+     * @param eventSlug null = Portfolio
+     */
+    suspend fun publishToSite(ctx: Context, photo: Uri, eventSlug: String?, subject: String, caption: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val p = Prefs(ctx)
-                val url = Endpoints.siteUpload(p.siteUrl) ?: error("configura il sito in Impostazioni")
-                check(p.siteToken.length >= 24) { "token del sito mancante" }
+                check(p.siteToken.length >= 32) { "collega l'app al sito in Impostazioni" }
                 val dir = File(ctx.cacheDir, "publish").apply { mkdirs() }
-                val main = File(dir, "web.jpg")
-                val thumb = File(dir, "thumb.jpg")
-                resize(ctx, photo, p.siteMaxSide, 88, main)
-                resize(ctx, photo, 800, 82, thumb)
+                val file = File(dir, "web.jpg")
+                if (eventSlug == null) resize(ctx, photo, 2560, 90, file)
+                else resize(ctx, photo, p.siteMaxSide, if (p.siteMaxSide == 0) 95 else 90, file)
                 val body = MultipartBody.Builder().setType(MultipartBody.FORM)
-                    .addFormDataPart("photo", "photo.jpg", main.asRequestBody(jpeg))
-                    .addFormDataPart("thumb", "thumb.jpg", thumb.asRequestBody(jpeg))
+                    .addFormDataPart("target", if (eventSlug == null) "portfolio" else "event")
+                    .apply { if (eventSlug != null) addFormDataPart("slug", eventSlug) }
                     .addFormDataPart("subject", subject)
                     .addFormDataPart("caption", caption)
+                    .addFormDataPart("photo", "photo.jpg", file.asRequestBody(jpeg))
                     .build()
-                val req = Request.Builder().url(url).header("X-DCD-Token", p.siteToken).post(body).build()
-                val out = client.newCall(req).execute().use { r -> parse(r.body?.string(), r.code).optString("url") }
-                main.delete(); thumb.delete()
-                out
+                val req = Request.Builder().url(api(p, "upload")).header("X-DCD-Token", p.siteToken).post(body).build()
+                val page = client.newCall(req).execute().use { r -> parse(r.body?.string(), r.code).optString("page") }
+                file.delete()
+                page
             }
         }
 
@@ -86,7 +108,11 @@ object Publisher {
 
     private fun parse(text: String?, code: Int): JSONObject {
         val json = runCatching { JSONObject(text ?: "") }.getOrNull()
-            ?: error(if (code == 404) "upload.php non trovato all'indirizzo indicato" else "risposta non valida dal sito ($code)")
+            ?: error(when (code) {
+                404 -> "api/dcd-app.php non trovato: caricalo sul sito"
+                413 -> "foto troppo grande per il server: riduci la dimensione in Impostazioni"
+                else -> "risposta non valida dal sito ($code)"
+            })
         if (!json.optBoolean("ok")) error(json.optString("error", "errore $code"))
         return json
     }

@@ -87,15 +87,15 @@ class Prefs(context: Context) {
 
     // ---- Galleria del sito (upload.php) e Aruba Drive (WebDAV). Restano nella memoria privata dell'app.
     var siteUrl: String
-        get() = sp.getString("site_url", "") ?: ""
+        get() = sp.getString("site_url", "https://www.danieledeceglie.it") ?: ""
         set(v) = sp.edit().putString("site_url", v.trim()).apply()
     var siteToken: String
         get() = sp.getString("site_token", "") ?: ""
         set(v) = sp.edit().putString("site_token", v.trim()).apply()
-    /** Lato lungo delle foto pubblicate sul sito (0 = originale). */
+    /** Lato lungo delle foto inviate alle gallerie evento (0 = risoluzione piena). Il Portfolio usa sempre 2560. */
     var siteMaxSide: Int
-        get() = sp.getInt("site_max_side", 2560)
-        set(v) = sp.edit().putInt("site_max_side", v).apply()
+        get() = sp.getInt("event_max_side", 0)
+        set(v) = sp.edit().putInt("event_max_side", v).apply()
     var driveUrl: String
         get() = sp.getString("drive_url", "") ?: ""
         set(v) = sp.edit().putString("drive_url", v.trim()).apply()

@@ -21,6 +21,7 @@ import it.dd.watermark.service.MonitorService
 import it.dd.watermark.service.ScanWorkers
 import it.dd.watermark.share.WhatsAppShare
 import it.dd.watermark.publish.Publisher
+import it.dd.watermark.publish.SiteEvent
 import it.dd.watermark.update.UpdateState
 import it.dd.watermark.update.UpdateWorker
 import it.dd.watermark.update.Updater
@@ -35,8 +36,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 
-data class SiteSettings(val url: String = "", val token: String = "", val maxSide: Int = 2560) {
-    val configured get() = url.isNotBlank() && token.length >= 24
+data class SiteSettings(val url: String = "", val token: String = "", val maxSide: Int = 0) {
+    val configured get() = url.isNotBlank() && token.length >= 32
 }
 
 data class DriveSettings(val url: String = "", val user: String = "", val pass: String = "", val folder: String = "DCD Watermark") {
@@ -63,6 +64,9 @@ data class UiState(
     /** output_uri -> (sul sito, sul Drive) */
     val published: Map<String, Pair<Boolean, Boolean>> = emptyMap(),
     val site: SiteSettings = SiteSettings(),
+    val siteEvents: List<SiteEvent> = emptyList(),
+    /** Collegamento ricevuto da link, in attesa di conferma: (sito, token). */
+    val pendingConnect: Pair<String, String>? = null,
     val drive: DriveSettings = DriveSettings(),
     val log: List<LogEntry> = emptyList(),
     val jpegQuality: Int = 95,
@@ -310,13 +314,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         toast(Publisher.pingDrive(ctx).fold({ it }, { "Drive: ${it.message}" }))
     }
 
-    /** Pubblica la copia sul sito; salva anche il soggetto. Restituisce un messaggio per l'utente. */
-    suspend fun publishSite(photo: Uri, subject: String, caption: String): String {
+    fun loadSiteEvents() = viewModelScope.launch {
+        if (!_ui.value.site.configured) return@launch
+        Publisher.siteEvents(ctx).onSuccess { list -> _ui.update { it.copy(siteEvents = list) } }
+            .onFailure { toast("Eventi del sito: ${it.message}") }
+    }
+
+    /** Collegamento dal pulsante "Collega l'app" dell'area admin (link dcdwatermark://connect). */
+    fun connectFromLink(site: String?, token: String?) {
+        if (site.isNullOrBlank() || token.isNullOrBlank()) return
+        // Non si salva nulla finché l'utente non conferma: un link altrui non può cambiare il sito di destinazione.
+        _ui.update { it.copy(pendingConnect = site to token) }
+    }
+
+    fun confirmConnect(accept: Boolean) {
+        val p = _ui.value.pendingConnect ?: return
+        _ui.update { it.copy(pendingConnect = null) }
+        if (!accept) return
+        saveSite(SiteSettings(p.first, p.second, prefs.siteMaxSide))
+        testSite()
+        loadSiteEvents()
+    }
+
+    /** Pubblica nel Portfolio (eventSlug null) o in un evento; salva anche il soggetto. */
+    suspend fun publishSite(photo: Uri, eventSlug: String?, subject: String, caption: String): String {
         if (subject.isNotBlank()) withContext(Dispatchers.IO) { store.setTag(photo.toString(), subject.trim(), null) }
-        val r = Publisher.publishToSite(ctx, photo, subject.trim(), caption)
-        r.getOrNull()?.let { url -> withContext(Dispatchers.IO) { store.markPublished(photo.toString(), siteUrl = url) } }
+        val r = Publisher.publishToSite(ctx, photo, eventSlug, subject.trim(), caption)
+        r.getOrNull()?.let { page -> withContext(Dispatchers.IO) { store.markPublished(photo.toString(), siteUrl = page) } }
         refreshStats()
-        return r.fold({ "Pubblicata nella galleria del sito" }, { "Sito: ${it.message}" })
+        val where = eventSlug?.let { s -> _ui.value.siteEvents.firstOrNull { it.slug == s }?.title ?: s } ?: "Portfolio"
+        return r.fold({ "Pubblicata in: $where" }, { "Sito: ${it.message}" })
     }
 
     suspend fun saveToDrive(photo: Uri): String {

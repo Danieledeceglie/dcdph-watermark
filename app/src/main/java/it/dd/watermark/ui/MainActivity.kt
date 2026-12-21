@@ -1,6 +1,10 @@
 package it.dd.watermark.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -10,6 +14,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
+    /** Link dcdwatermark://connect ricevuto dall'area admin del sito. */
+    private val link = MutableStateFlow<Uri?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        link.value = intent.data
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         // Uscita animata: il logo si ingrandisce e svanisce.
@@ -21,9 +33,17 @@ class MainActivity : ComponentActivity() {
         }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        link.value = intent?.data
         setContent {
             val vm: MainViewModel = viewModel()
             val ui by vm.ui.collectAsStateWithLifecycle()
+            val incoming by link.collectAsStateWithLifecycle()
+            LaunchedEffect(incoming) {
+                incoming?.takeIf { it.scheme == "dcdwatermark" && it.host == "connect" }?.let {
+                    vm.connectFromLink(it.getQueryParameter("site"), it.getQueryParameter("token"))
+                }
+                link.value = null
+            }
             DDTheme(ui.theme) { AppScreen(vm, ui) }
         }
     }

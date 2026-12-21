@@ -5,13 +5,13 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class EndpointsTest {
-    @Test fun siteUploadVariants() {
-        assertEquals("https://www.danieledeceglie.it/galleria/upload.php", Endpoints.siteUpload("www.danieledeceglie.it/galleria"))
-        assertEquals("https://sito.it/galleria/upload.php", Endpoints.siteUpload("https://sito.it/galleria/"))
-        assertEquals("https://sito.it/x/upload.php", Endpoints.siteUpload(" https://sito.it/x/upload.php "))
-        assertEquals("https://sito.it/galleria/", Endpoints.siteGallery("sito.it/galleria"))
-        assertNull(Endpoints.siteUpload(""))
-        assertNull(Endpoints.siteUpload("https://"))
+    @Test fun siteApiVariants() {
+        assertEquals("https://www.danieledeceglie.it/api/dcd-app.php", Endpoints.siteApi("www.danieledeceglie.it"))
+        assertEquals("https://www.danieledeceglie.it/api/dcd-app.php", Endpoints.siteApi("https://www.danieledeceglie.it/"))
+        assertEquals("https://sito.it/api/dcd-app.php", Endpoints.siteApi(" https://sito.it/api/dcd-app.php "))
+        assertNull(Endpoints.siteApi(""))
+        assertNull(Endpoints.siteApi("https://"))
+        assertNull(Endpoints.siteApi("localhost"))
     }
 
     @Test fun davPaths() {

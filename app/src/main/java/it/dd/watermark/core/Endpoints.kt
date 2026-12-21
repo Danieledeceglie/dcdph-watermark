@@ -4,17 +4,16 @@ import java.net.URLEncoder
 
 /** Costruzione degli indirizzi per sito e WebDAV. Pura, testata su JVM. */
 object Endpoints {
-    /** Accetta "www.sito.it/galleria", "https://sito.it/galleria/" o l'URL completo di upload.php. */
-    fun siteUpload(input: String): String? {
+    /** Indirizzo dell'API del sito a partire da "www.sito.it", "https://sito.it/" o dall'URL completo. */
+    fun siteApi(input: String): String? {
         var s = input.trim()
         if (s.isEmpty()) return null
         if (!s.startsWith("http://", true) && !s.startsWith("https://", true)) s = "https://$s"
-        if (s.substringAfter("://").substringBefore('/').isBlank()) return null
+        val host = s.substringAfter("://").substringBefore('/')
+        if (host.isBlank() || !host.contains('.')) return null
         if (s.endsWith(".php", true)) return s
-        return s.trimEnd('/') + "/upload.php"
+        return s.substringBefore("://") + "://" + host + "/api/dcd-app.php"
     }
-
-    fun siteGallery(input: String): String? = siteUpload(input)?.substringBeforeLast('/')?.plus("/")
 
     private fun seg(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 

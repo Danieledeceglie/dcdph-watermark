@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
@@ -394,6 +396,7 @@ private fun ShareDialog(vm: MainViewModel, ui: UiState, uri: Uri, existing: Pair
     var phone by remember { mutableStateOf(existing?.second ?: "") }
     var customCaption by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var siteMenu by remember { mutableStateOf(false) }
     val whatsapp = remember { WhatsAppShare.isAvailable(ctx) }
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         res.data?.data?.let { WhatsAppShare.readPickedPhone(ctx, it) }?.let { c ->
@@ -425,17 +428,33 @@ private fun ShareDialog(vm: MainViewModel, ui: UiState, uri: Uri, existing: Pair
                     label = { Text("Messaggio") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 val pub = ui.published[uri.toString()]
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = busy == null,
-                        onClick = {
-                            if (!ui.site.configured) { vm.toast("Configura la galleria del sito in Impostazioni"); return@OutlinedButton }
-                            busy = "sito"
-                            scope.launch {
-                                vm.toast(vm.publishSite(uri, subject, customCaption ?: defaultCaption(subject)))
-                                busy = null
+                    Box(Modifier.weight(1f)) {
+                        OutlinedButton(
+                            enabled = busy == null,
+                            onClick = {
+                                if (!ui.site.configured) { vm.toast("Collega il sito in Impostazioni"); return@OutlinedButton }
+                                vm.loadSiteEvents()
+                                siteMenu = true
+                            }, modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (busy == "sito") "Invio…" else if (pub?.first == true) "Sul sito ✓" else "Sul sito ▾") }
+                        DropdownMenu(expanded = siteMenu, onDismissRequest = { siteMenu = false }) {
+                            val publish: (String?) -> Unit = { slug ->
+                                siteMenu = false
+                                busy = "sito"
+                                scope.launch {
+                                    vm.toast(vm.publishSite(uri, slug, subject, customCaption ?: defaultCaption(subject)))
+                                    busy = null
+                                }
                             }
-                        }, modifier = Modifier.weight(1f)
-                    ) { Text(if (busy == "sito") "Invio…" else if (pub?.first == true) "Sul sito ✓" else "Sul sito") }
+                            DropdownMenuItem(text = { Text("Portfolio (pubblico)") }, onClick = { publish(null) })
+                            if (ui.siteEvents.isEmpty()) DropdownMenuItem(text = { Text("Carico gli eventi…") }, onClick = {}, enabled = false)
+                            ui.siteEvents.forEach { ev ->
+                                DropdownMenuItem(
+                                    text = { Text("Evento: ${ev.title}" + if (ev.date.isNotBlank()) " · ${ev.date}" else "") },
+                                    onClick = { publish(ev.slug) })
+                            }
+                        }
+                    }
                     OutlinedButton(
                         enabled = busy == null,
                         onClick = {

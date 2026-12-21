@@ -105,7 +105,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.dd.watermark.core.AdaptiveTone
 import it.dd.watermark.core.Anchor
 import it.dd.watermark.core.LogoColor
-import it.dd.watermark.core.Endpoints
 import android.content.Intent
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -150,6 +149,20 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     }
 
     BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+
+    ui.pendingConnect?.let { (site, _) ->
+        val host = Uri.parse(site).host ?: site
+        AlertDialog(
+            onDismissRequest = { vm.confirmConnect(false) },
+            title = { Text("Collegare il sito?") },
+            text = {
+                Text("L'app pubblicherà le foto che scegli su:\n\n$host\n\nConferma solo se hai appena toccato " +
+                    "\"Collega l'app\" nella TUA area admin.")
+            },
+            confirmButton = { TextButton(onClick = { vm.confirmConnect(true); tab = Tab.SETTINGS }) { Text("Collega") } },
+            dismissButton = { TextButton(onClick = { vm.confirmConnect(false) }) { Text("Annulla") } }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -573,33 +586,33 @@ internal fun SettingsTab(vm: MainViewModel, ui: UiState) {
 
 @Composable
 private fun SiteSection(current: SiteSettings, vm: MainViewModel) {
+    val ctx = LocalContext.current
     var url by rememberSaveable(current.url) { mutableStateOf(current.url) }
     var token by rememberSaveable(current.token) { mutableStateOf(current.token) }
     var maxSide by rememberSaveable(current.maxSide) { mutableIntStateOf(current.maxSide) }
-    Section("Galleria del sito",
-        "Indirizzo della cartella \"galleria\" caricata sul tuo sito e token segreto (in config.php). " +
-            "Le foto pubblicate sono ridimensionate e senza dati GPS.") {
-        OutlinedTextField(url, { url = it }, label = { Text("Indirizzo (es. www.danieledeceglie.it/galleria)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
+    Section("Sito danieledeceglie.it",
+        if (current.configured) "Collegato: puoi pubblicare nel Portfolio e nelle gallerie evento."
+        else "Dal telefono apri l'area admin del sito → Impostazioni → \"Collega l'app\" e tocca il pulsante: l'app si configura da sola.") {
+        if (!current.configured) OutlinedButton(onClick = {
+            runCatching {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.danieledeceglie.it/admin/settings.php"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }) { Text("Apri area admin") }
+        OutlinedTextField(url, { url = it }, label = { Text("Sito") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-        OutlinedTextField(token, { token = it }, label = { Text("Token segreto") }, singleLine = true,
+        OutlinedTextField(token, { token = it }, label = { Text("Token (da Admin → Impostazioni)") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        Text("Dimensione sul sito", style = MaterialTheme.typography.bodyMedium)
+        Text("Foto per le gallerie evento", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(1600 to "1600 px", 2560 to "2560 px", 0 to "Originale").forEach { (v, l) ->
+            listOf(0 to "Risoluzione piena", 2560 to "2560 px").forEach { (v, l) ->
                 FilterChip(selected = maxSide == v, onClick = { maxSide = v }, label = { Text(l) })
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.saveSite(SiteSettings(url, token, maxSide)); vm.testSite() },
-                enabled = url.isNotBlank() && token.isNotBlank()) { Text("Salva e prova") }
-            Endpoints.siteGallery(url)?.let { g ->
-                val ctx = LocalContext.current
-                OutlinedButton(onClick = {
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(g)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) { Text("Apri galleria") }
-            }
-        }
+        Text("Il Portfolio riceve sempre 2560 px. Sul sito non vengono mai inviati i dati GPS.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = { vm.saveSite(SiteSettings(url, token, maxSide)); vm.testSite(); vm.loadSiteEvents() },
+            enabled = url.isNotBlank() && token.isNotBlank()) { Text("Salva e prova") }
     }
 }
 
