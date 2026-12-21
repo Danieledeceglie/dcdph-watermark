@@ -126,7 +126,10 @@ import kotlin.math.roundToInt
 
 internal enum class Tab(val label: String) {
     HOME("Home"), WATERMARK("Logo e stile"), AUTO("Automatico"), BATCH("Elabora foto"), SHARE("Tagga e invia"),
-    HISTORY("Storico"), HYPEROS("Configura HyperOS"), SETTINGS("Impostazioni"), SITE("Il mio sito")
+    HISTORY("Storico"), HYPEROS("Configura HyperOS"), SETTINGS("Impostazioni"), SITE("Il mio sito"), MORE("Altro");
+
+    /** Pagine raggiungibili dalla barra in basso: niente freccia indietro. */
+    val isRoot get() = this == HOME || this == SHARE || this == SITE || this == MORE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,7 +152,11 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
         ui.message?.let { snackbar.showSnackbar(it); vm.toast(null) }
     }
 
-    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
+    BackHandler(enabled = tab != Tab.HOME && ui.editor == null) { tab = if (tab in MORE_TABS) Tab.MORE else Tab.HOME }
+
+    // Nuove foto: scegli → modifica → tag → salva
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { vm.startEditor(it) }
+    val pickPhotos = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     // Aggiornamento pronto: la richiesta di installazione parte da qui, con l'app in primo piano.
     val update by Updater.state.collectAsStateWithLifecycle()
@@ -180,12 +187,16 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
         Onboarding(vm, ui, hasMediaTop, perm) { permLauncher.launch(SystemHelpers.requestedPermissions()) }
         return
     }
+    ui.editor?.let { session ->
+        EditorScreen(vm, ui, session, engine, onMore = pickPhotos, onGallery = { tab = Tab.SHARE })
+        return
+    }
 
     Scaffold(
         topBar = {
             if (tab != Tab.HOME) CenterAlignedTopAppBar(
                 navigationIcon = {
-                    if (tab != Tab.HOME) IconButton(onClick = { tab = Tab.HOME }) {
+                    if (!tab.isRoot) IconButton(onClick = { tab = if (tab in MORE_TABS) Tab.MORE else Tab.HOME }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Indietro")
                     }
                 },
@@ -201,13 +212,14 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = { BottomBar(tab, onTab = { tab = it }, onNew = pickPhotos) },
     ) { pad ->
         val hasMedia = remember(perm) { SystemHelpers.hasFullMediaAccess(ctx) }
         val partial = remember(perm) { SystemHelpers.hasPartialAccess(ctx) }
         AnimatedContent(
             targetState = tab,
             transitionSpec = {
-                val forward = targetState != Tab.HOME
+                val forward = !targetState.isRoot || (initialState == Tab.HOME && targetState != Tab.HOME)
                 (slideInHorizontally(tween(320)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(320)))
                     .togetherWith(slideOutHorizontally(tween(260)) { if (forward) -it / 6 else it / 6 } + fadeOut(tween(200)))
             },
@@ -226,7 +238,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                     }
                 }
                 when (page) {
-                    Tab.HOME -> item { HomeTab(vm, ui, engine, hasMedia, perm) { tab = it } }
+                    Tab.HOME -> item { HomeTab(vm, ui, engine, hasMedia, perm, onNewPhotos = pickPhotos) { tab = it } }
                     Tab.WATERMARK -> item { WatermarkTab(vm, ui) }
                     Tab.AUTO -> item { AutoTab(vm, ui, engine, hasMedia, perm) }
                     Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
@@ -235,6 +247,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                     Tab.HYPEROS -> item { HyperOsTab(perm) }
                     Tab.SETTINGS -> item { SettingsTab(vm, ui) }
                     Tab.SITE -> item { SiteTab(vm, ui) { tab = it } }
+                    Tab.MORE -> item { MoreTab(ui, perm, onNewPhotos = pickPhotos) { tab = it } }
                 }
             }
         }
@@ -729,8 +742,8 @@ private fun OutputAlbumSection(current: String, onSave: (String) -> Unit) {
 
 @Composable
 internal fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMedia: Boolean) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        vm.processUris(uris)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+        vm.startEditor(uris)
     }
     val canRun = ui.logo != null && !engine.running
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -742,7 +755,7 @@ internal fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMe
             Text("${engine.done + 1} di ${engine.total} · ${engine.current ?: ""}", style = MaterialTheme.typography.bodySmall)
         }
         if (ui.logo == null) Hint("Scegli prima il logo in \"Logo e stile\".")
-        Section("Foto esistenti", "Le copie con logo finiscono nell'album \"${ui.outputAlbum}\". Le foto già elaborate vengono saltate.") {
+        Section("Scegli le foto", "Le modifichi (ritaglio, luce, dimensione), le tagghi e le salvi con il logo nell'album \"${ui.outputAlbum}\".") {
             Button(enabled = canRun, onClick = {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }) { Text("Seleziona foto…") }

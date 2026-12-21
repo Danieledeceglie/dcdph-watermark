@@ -87,6 +87,44 @@ object WatermarkEngine {
         }
     }
 
+    /** Foto scelte e modificate a mano: ogni salvataggio crea una nuova copia. Restituisce le copie create. */
+    suspend fun processEdited(ctx: Context, items: List<Pair<Uri, PhotoEdit>>, withLogo: Boolean): List<Uri?> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val prefs = Prefs(ctx)
+                val logo = if (withLogo) logo(prefs) ?: return@withLock items.map { null } else null
+                val store = ProcessedStore.get(ctx)
+                val processor = PhotoProcessor(ctx)
+                val out = ArrayList<Uri?>()
+                _state.update { it.copy(running = true, done = 0, total = items.size) }
+                try {
+                    items.forEachIndexed { index, (uri, edit) ->
+                        val img = runCatching { MediaRepository.resolve(ctx, uri) }.getOrNull()
+                        _state.update { it.copy(current = img?.displayName, done = index) }
+                        if (img == null) { out += null; return@forEachIndexed }
+                        val key = "edit:${img.key}:${System.currentTimeMillis()}:$index"
+                        store.tryClaim(key, img.displayName)
+                        val r = try {
+                            processor.process(img, prefs.config, logo, prefs.jpegQuality, prefs.outputAlbum, edit)
+                        } catch (t: Throwable) {
+                            ProcessResult.Failure(t.message ?: t.javaClass.simpleName)
+                        }
+                        when (r) {
+                            is ProcessResult.Success -> { store.markDone(key, r.output.toString(), r.note); out += r.output }
+                            is ProcessResult.Skipped -> { store.markDone(key, "", r.reason); out += null }
+                            is ProcessResult.Failure -> {
+                                store.markFailed(key, r.message); out += null
+                                _state.update { it.copy(lastMessage = "${img.displayName}: errore – ${r.message}") }
+                            }
+                        }
+                    }
+                } finally {
+                    _state.update { it.copy(running = false, current = null, done = items.size, revision = it.revision + 1) }
+                }
+                out
+            }
+        }
+
     private fun runList(ctx: Context, items: List<MediaImage>, logo: Bitmap, prefs: Prefs): Int {
         if (items.isEmpty()) return 0
         val store = ProcessedStore.get(ctx)

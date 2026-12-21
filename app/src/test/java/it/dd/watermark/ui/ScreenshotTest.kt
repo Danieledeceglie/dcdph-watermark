@@ -72,7 +72,20 @@ class ScreenshotTest {
 
     @Test fun logo() = page("LOGO E STILE", "20_logo")
     @Test fun automatico() = page("AUTOMATICO", "21_automatico")
-    @Test fun elabora() = page("ELABORA FOTO", "22_elabora")
     @Test fun tagga() = page("TAGGA E INVIA", "23_tagga")
-    @Test fun sito() = page("Il mio sito", "24_sito")
+    @Test fun sito() = page("Sito", "24_sito")
+    @Test fun altro() = page("Altro", "25_altro")
+    @Test fun galleria() = page("Galleria", "26_galleria")
+
+    @Test fun editor() {
+        val vm = MainViewModel(app)
+        vm.startEditor(listOf(android.net.Uri.parse("content://media/external/images/media/1")))
+        compose.setContent {
+            val ui by vm.ui.collectAsState()
+            DDTheme(ThemeMode.DARK) { AppScreen(vm, ui.copy(onboardingDone = true)) }
+        }
+        shot("30_modifica")
+        compose.onNodeWithText("LUCE").performClick(); shot("31_luce")
+        compose.onNodeWithText("AVANTI").performClick(); shot("32_tag")
+    }
 }

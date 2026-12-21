@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
@@ -130,6 +131,7 @@ internal fun HomeTab(
     engine: EngineState,
     hasMedia: Boolean,
     perm: Int,
+    onNewPhotos: () -> Unit = {},
     navigate: (Tab) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -139,7 +141,7 @@ internal fun HomeTab(
     sharing?.let { uri -> ShareDialog(vm, ui, uri, ui.tags[uri.toString()]) { sharing = null } }
 
     val main = listOf(
-        HomeAction(Tab.BATCH, "Elabora foto", "Già scattate", Icons.Rounded.AddPhotoAlternate),
+        HomeAction(null, "Nuove foto", "Scegli · modifica · tagga", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
         HomeAction(Tab.SHARE, "Tagga e invia", "WhatsApp · sito · Drive", Icons.AutoMirrored.Rounded.Send),
         HomeAction(Tab.WATERMARK, "Logo e stile", ui.activeLogo?.removeSuffix(".png") ?: "Scegli il logo",
             Icons.Rounded.Palette, warn = ui.logo == null),
@@ -398,7 +400,7 @@ internal fun ShareTab(vm: MainViewModel, ui: UiState) {
     var sharing by remember { mutableStateOf<Uri?>(null) }
     sharing?.let { uri -> ShareDialog(vm, ui, uri, ui.tags[uri.toString()]) { sharing = null } }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Section("Scegli una foto", "Aggiungi il nome del soggetto e inviala su WhatsApp, anche direttamente nella sua chat.") {
+        Section("Le tue foto", "Tocca una foto per taggarla, inviarla su WhatsApp, pubblicarla sul sito o su Aruba Drive.") {
             if (ui.recentOutputs.isEmpty()) {
                 Text("Non ci sono ancora foto con il logo.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -439,7 +441,52 @@ private fun CheckItem(label: String, ok: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Thumb(uri: Uri, size: Dp?, onClick: () -> Unit) {
+internal fun MoreTab(ui: UiState, perm: Int, onNewPhotos: () -> Unit, navigate: (Tab) -> Unit) {
+    val ctx = LocalContext.current
+    val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
+    val groups = listOf(
+        "Foto" to listOf(
+            HomeAction(null, "Nuove foto", "Scegli, modifica, tagga e salva", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
+            HomeAction(Tab.BATCH, "Elabora album interi", "Logo su tutte le foto di un album", Icons.Rounded.Collections),
+            HomeAction(Tab.HISTORY, "Storico", "${ui.processedCount} foto elaborate", Icons.Rounded.History),
+            HomeAction(null, "Apri la Galleria del telefono", "Album \"${ui.outputAlbum}\"", Icons.Rounded.PhotoLibrary) {
+                runCatching {
+                    ctx.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            },
+        ),
+        "Watermark" to listOf(
+            HomeAction(Tab.WATERMARK, "Logo e stile", ui.activeLogo?.removeSuffix(".png") ?: "Scegli il logo", Icons.Rounded.Palette,
+                warn = ui.logo == null),
+            HomeAction(Tab.AUTO, "Automatico", if (ui.monitoring) "Attivo · ${ui.sources.size} album" else "In pausa",
+                Icons.Rounded.AutoMode, warn = ui.sources.isEmpty()),
+        ),
+        "App" to listOf(
+            HomeAction(Tab.HYPEROS, "HyperOS", if (batteryOk) "Configurato" else "Da completare", Icons.Rounded.BatteryChargingFull,
+                warn = !batteryOk),
+            HomeAction(Tab.SETTINGS, "Impostazioni", "Sito, Drive, album, aggiornamenti", Icons.Rounded.Settings),
+        ),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        groups.forEach { (title, actions) ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Kicker(title)
+                Column(Modifier.clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    actions.forEachIndexed { i, a ->
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(start = 68.dp))
+                        ListRow(a) { a.onClick?.invoke() ?: a.tab?.let(navigate) }
+                    }
+                }
+            }
+        }
+        Text("DCD Watermark ${it.dd.watermark.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+@Composable
+internal fun Thumb(uri: Uri, size: Dp?, onClick: () -> Unit) {
     val ctx = LocalContext.current
     var bmp by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(uri) {

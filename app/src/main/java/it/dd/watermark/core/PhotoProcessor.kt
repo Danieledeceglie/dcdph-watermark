@@ -23,14 +23,21 @@ sealed class ProcessResult {
 class PhotoProcessor(private val ctx: Context) {
     private val resolver = ctx.contentResolver
 
-    fun process(src: MediaImage, cfg: WatermarkConfig, logo: Bitmap, jpegQuality: Int, album: String): ProcessResult {
+    /**
+     * @param edit modifiche manuali (ritaglio, colore, dimensione); null = foto intera come scattata
+     * @param logo null = salva senza logo
+     */
+    fun process(
+        src: MediaImage, cfg: WatermarkConfig, logo: Bitmap?, jpegQuality: Int, album: String,
+        edit: PhotoEdit? = null,
+    ): ProcessResult {
         val readUri = originalUri(src.uri)
         val exif = readExif(readUri)
-        if (Naming.isMarked(exif[ExifInterface.TAG_SOFTWARE])) {
+        if (edit == null && Naming.isMarked(exif[ExifInterface.TAG_SOFTWARE])) {
             return ProcessResult.Skipped("Foto già marcata da DCD Watermark")
         }
         val notes = ArrayList<String>()
-        val bitmap = try {
+        var bitmap = try {
             decode(readUri, 1)
         } catch (oom: OutOfMemoryError) {
             notes += "risoluzione dimezzata per memoria insufficiente"
@@ -43,7 +50,12 @@ class PhotoProcessor(private val ctx: Context) {
                 bitmap.gainmap = null
                 notes += "Ultra HDR salvato come SDR"
             }
-            WatermarkRenderer.draw(bitmap, logo, cfg, src.key.hashCode().toLong())
+            if (edit != null && !edit.isIdentity) {
+                val edited = EditRenderer.render(bitmap, edit)
+                bitmap.recycle()
+                bitmap = edited
+            }
+            if (logo != null) WatermarkRenderer.draw(bitmap, logo, cfg, src.key.hashCode().toLong())
             val outMime = Naming.outputMime(src.mime)
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, Naming.outputName(src.displayName, src.mime))

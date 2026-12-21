@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import it.dd.watermark.core.PhotoEdit
 import it.dd.watermark.core.WatermarkConfig
 import it.dd.watermark.core.WatermarkEngine
 import it.dd.watermark.data.LogEntry
@@ -66,6 +67,7 @@ data class UiState(
     val published: Map<String, Pair<Boolean, Boolean>> = emptyMap(),
     val site: SiteSettings = SiteSettings(),
     val siteEvents: List<SiteEvent> = emptyList(),
+    val editor: EditorSession? = null,
     /** Collegamento ricevuto da link, in attesa di conferma: (sito, token). */
     val pendingConnect: Pair<String, String>? = null,
     val drive: DriveSettings = DriveSettings(),
@@ -77,6 +79,25 @@ data class UiState(
     val onboardingDone: Boolean = true,
     val message: String? = null,
 )
+
+data class EditItem(val uri: Uri, val edit: PhotoEdit = PhotoEdit(), val tag: String = "")
+
+enum class EditorStep { EDIT, TAG, SAVING, DONE }
+
+/** Flusso "Nuove foto": scegli → modifica → tagga → salva. */
+data class EditorSession(
+    val items: List<EditItem>,
+    val index: Int = 0,
+    val step: EditorStep = EditorStep.EDIT,
+    val withLogo: Boolean = true,
+    val sameTag: Boolean = true,
+    val sharedTag: String = "",
+    val saved: List<Uri> = emptyList(),
+    val failed: Int = 0,
+) {
+    val current get() = items[index.coerceIn(0, items.lastIndex)]
+    fun tagFor(i: Int) = if (sameTag) sharedTag else items[i].tag
+}
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx = app.applicationContext
@@ -377,4 +398,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setQuality(q: Int) { prefs.jpegQuality = q; _ui.update { it.copy(jpegQuality = q) } }
     fun setTheme(t: ThemeMode) { prefs.themeMode = t; _ui.update { it.copy(theme = t) } }
     fun toast(msg: String?) = _ui.update { it.copy(message = msg) }
+
+    // ------------------------------------------------------------ Nuove foto: modifica, tag, salvataggio
+
+    private fun editor(f: (EditorSession) -> EditorSession) = _ui.update { u -> u.copy(editor = u.editor?.let(f)) }
+
+    fun startEditor(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _ui.update { it.copy(editor = EditorSession(uris.distinct().map { u -> EditItem(u) })) }
+    }
+
+    fun closeEditor() = _ui.update { it.copy(editor = null) }
+
+    fun editorSelect(i: Int) = editor { it.copy(index = i.coerceIn(0, it.items.lastIndex)) }
+
+    fun editorStep(step: EditorStep) = editor { it.copy(step = step) }
+
+    /** Modifica la foto corrente; la dimensione d'uscita vale sempre per tutte. */
+    fun updateEdit(edit: PhotoEdit) = editor { s ->
+        s.copy(items = s.items.mapIndexed { i, it ->
+            when {
+                i == s.index -> it.copy(edit = edit)
+                it.edit.maxSide != edit.maxSide -> it.copy(edit = it.edit.copy(maxSide = edit.maxSide))
+                else -> it
+            }
+        })
+    }
+
+    /** Copia colore, rotazione e proporzioni della foto corrente su tutte (il ritaglio resta centrato su ognuna). */
+    fun applyEditToAll() = editor { s ->
+        val e = s.current.edit
+        s.copy(items = s.items.map { it.copy(edit = it.edit.styleFrom(e)) })
+    }
+
+    fun setItemTag(i: Int, tag: String) = editor { s ->
+        s.copy(items = s.items.mapIndexed { j, it -> if (j == i) it.copy(tag = tag) else it })
+    }
+
+    fun setSharedTag(tag: String) = editor { it.copy(sharedTag = tag) }
+    fun setSameTag(same: Boolean) = editor { it.copy(sameTag = same) }
+    fun setWithLogo(on: Boolean) = editor { it.copy(withLogo = on) }
+
+    fun saveEditor() {
+        val s = _ui.value.editor ?: return
+        if (s.withLogo && _ui.value.logo == null) { toast("Scegli prima il logo in \"Logo e stile\""); return }
+        editor { it.copy(step = EditorStep.SAVING) }
+        viewModelScope.launch {
+            val outs = WatermarkEngine.processEdited(ctx, s.items.map { it.uri to it.edit }, s.withLogo)
+            withContext(Dispatchers.IO) {
+                outs.forEachIndexed { i, out ->
+                    val tag = s.tagFor(i).trim()
+                    if (out != null && tag.isNotEmpty()) store.setTag(out.toString(), tag, null)
+                }
+            }
+            refreshStats()
+            val saved = outs.filterNotNull()
+            editor { it.copy(step = EditorStep.DONE, saved = saved, failed = outs.size - saved.size) }
+        }
+    }
 }
