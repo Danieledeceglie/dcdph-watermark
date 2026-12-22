@@ -87,5 +87,6 @@ class ScreenshotTest {
         compose.onNodeWithText("REGOLA").performClick(); shot("31_regola")
         compose.onNodeWithText("TAG").performClick(); shot("32_tag")
         compose.onNodeWithText("LOGO").performClick(); shot("33_logo")
+        compose.onNodeWithText("FIGURINA").performClick(); shot("34_figurina")
     }
 }

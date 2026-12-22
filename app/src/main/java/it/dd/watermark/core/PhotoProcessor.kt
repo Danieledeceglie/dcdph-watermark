@@ -32,6 +32,7 @@ class PhotoProcessor(private val ctx: Context) {
         edit: PhotoEdit? = null,
         tags: PhotoTags? = null,
         text: TextStamp? = null,
+        figurina: FigurinaSpec? = null,
     ): ProcessResult {
         val readUri = originalUri(src.uri)
         val exif = readExif(readUri)
@@ -57,6 +58,7 @@ class PhotoProcessor(private val ctx: Context) {
                 bitmap.recycle()
                 bitmap = edited
             }
+            if (figurina != null && figurina.enabled) FigurinaRenderer.draw(bitmap, figurina, FigurinaRenderer.assets(ctx))
             if (logo != null) WatermarkRenderer.draw(bitmap, logo, cfg, src.key.hashCode().toLong())
             if (text != null && !text.isEmpty) TextStampRenderer.draw(bitmap, text)
             val outMime = Naming.outputMime(src.mime)

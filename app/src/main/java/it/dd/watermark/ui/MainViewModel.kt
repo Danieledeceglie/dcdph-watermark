@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import it.dd.watermark.core.PhotoEdit
 import it.dd.watermark.core.PhotoTags
 import it.dd.watermark.core.TagLists
+import it.dd.watermark.core.FigurinaSpec
 import it.dd.watermark.core.TextStamp
 import it.dd.watermark.core.ProcessResult
 import it.dd.watermark.core.WatermarkConfig
@@ -95,6 +96,8 @@ data class EditItem(
     val logo: String? = null,
     val cfg: WatermarkConfig = WatermarkConfig(),
     val text: TextStamp = TextStamp(),
+    val figurina: Boolean = false,
+    val slogan: Boolean = true,
     val tagsTouched: Boolean = false,
     val state: ItemState = ItemState.DA_FARE,
     val output: Uri? = null,
@@ -482,7 +485,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val next = cur.items[i + 1]
                 val carried = if (next.tagsTouched) next else next.copy(
                     tags = next.tags.copy(album = item.tags.album, team = item.tags.team, race = item.tags.race),
-                    logo = item.logo, cfg = item.cfg, text = item.text,
+                    logo = item.logo, cfg = item.cfg, text = item.text, figurina = item.figurina, slogan = item.slogan,
                 )
                 cur.copy(index = i + 1, items = cur.items.mapIndexed { j, it -> if (j == i + 1) carried else it })
             }
@@ -492,7 +495,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveItem(i: Int, item: EditItem) {
         editItem(i) { it.copy(state = ItemState.IN_SALVATAGGIO, error = null) }
         viewModelScope.launch {
-            val job = WatermarkEngine.EditJob(item.uri, item.edit, item.tags, item.tags.album, item.logo, item.cfg, item.text)
+            val job = WatermarkEngine.EditJob(item.uri, item.edit, item.tags, item.tags.album, item.logo, item.cfg, item.text,
+                FigurinaSpec(item.figurina, item.tags.athlete, item.slogan))
             updateTagLists { it.learn(item.tags) }
             when (val r = WatermarkEngine.processEdited(ctx, job)) {
                 is ProcessResult.Success -> {
@@ -518,7 +522,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Usa logo e impostazioni della foto corrente per tutte le altre non ancora salvate. */
     fun applyLogoToAll() = editor { s ->
         val c = s.current
-        s.copy(items = s.items.map { if (it.state == ItemState.DA_FARE) it.copy(logo = c.logo, cfg = c.cfg, text = c.text) else it })
+        s.copy(items = s.items.map { if (it.state == ItemState.DA_FARE) it.copy(logo = c.logo, cfg = c.cfg, text = c.text, figurina = c.figurina, slogan = c.slogan) else it })
+    }
+
+    /** Modalità figurina Polisportiva Paolo Sasso per la foto corrente. */
+    fun setFigurina(on: Boolean, slogan: Boolean) = editor { s ->
+        s.copy(items = s.items.mapIndexed { i, it -> if (i == s.index) it.copy(figurina = on, slogan = slogan) else it })
     }
 
     fun updateTagLists(f: (TagLists) -> TagLists) {

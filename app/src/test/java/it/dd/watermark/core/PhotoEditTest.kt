@@ -123,4 +123,13 @@ class PhotoEditTest {
         assertEquals(1f, EditGeometry.straightenScale(4000, 3000, 0f))
         assertTrue(EditGeometry.straightenScale(4000, 3000, 5f) > 1.05f)
     }
+
+    @Test fun figurinaOndeSopraESotto() {
+        val w = 1080; val h = 1350
+        // In alto: sottile a sinistra, spessa a destra. In basso: il contrario.
+        assertTrue(FigurinaGeometry.top(0f, w, h) < FigurinaGeometry.top(w.toFloat(), w, h))
+        assertTrue(FigurinaGeometry.bottom(0f, w, h) > FigurinaGeometry.bottom(w.toFloat(), w, h))
+        assertEquals(FigurinaGeometry.thick(w, h), FigurinaGeometry.top(w.toFloat(), w, h), 0.01f)
+        assertEquals(54f, FigurinaGeometry.side(w), 0.01f)
+    }
 }

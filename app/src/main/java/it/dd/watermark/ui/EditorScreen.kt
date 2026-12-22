@@ -114,6 +114,11 @@ import it.dd.watermark.core.PhotoEdit
 import it.dd.watermark.core.PhotoTags
 import it.dd.watermark.core.WatermarkConfig
 import it.dd.watermark.core.WatermarkRenderer
+import it.dd.watermark.core.FigurinaSpec
+import it.dd.watermark.core.FigurinaRenderer
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import it.dd.watermark.core.TextStamp
 import it.dd.watermark.core.TextStampRenderer
 import it.dd.watermark.core.Athlete
@@ -136,6 +141,7 @@ private enum class Tool(val label: String, val icon: ImageVector) {
     SIZE("Misura", Icons.Rounded.PhotoSizeSelectLarge),
     TAG("Tag", Icons.AutoMirrored.Rounded.Label),
     LOGO("Logo", Icons.Rounded.WaterDrop),
+    CARD("Figurina", Icons.Rounded.Style),
 }
 
 /** Cursori della scheda Regola, come in Google Foto. */
@@ -238,7 +244,8 @@ private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
                 b == null -> CircularProgressIndicator(color = Pista.Red)
                 showOriginal -> Image(b.asImageBitmap(), contentDescription = "Originale", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize())
-                else -> PreviewCanvas(b, edit, cropMode = tool == Tool.CROP, logo = logoThumb, cfg = item.cfg, text = item.text, onEdit = vm::updateEdit)
+                else -> PreviewCanvas(b, edit, cropMode = tool == Tool.CROP, logo = logoThumb, cfg = item.cfg, text = item.text,
+                    figurina = FigurinaSpec(item.figurina, item.tags.athlete, item.slogan), onEdit = vm::updateEdit)
             }
             Text(
                 if (showOriginal) "ORIGINALE · tocca per tornare" else "Tocca la foto per vedere l'originale",
@@ -276,6 +283,7 @@ private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
                 Tool.SIZE -> SizePanel(edit, orig, vm::updateEdit)
                 Tool.TAG -> TagPanel(vm, ui, item.tags)
                 Tool.LOGO -> LogoPanel(vm, ui, item, s.items.size > 1)
+                Tool.CARD -> FigurinaPanel(vm, ui, item, edit, s.items.size > 1)
             }
             if (s.items.size > 1 && (tool == Tool.AUTO || tool == Tool.ADJUST)) {
                 TextButton(onClick = vm::applyLookToAll, contentPadding = PaddingValues(0.dp)) {
@@ -323,14 +331,17 @@ private fun PreviewCanvas(
     logo: ImageBitmap?,
     cfg: WatermarkConfig,
     text: TextStamp,
+    figurina: FigurinaSpec,
     onEdit: (PhotoEdit) -> Unit,
 ) {
+    val ctx = LocalContext.current
     var shown by remember { mutableStateOf<ImageBitmap?>(null) }
     val renderKey = if (cropMode) edit.copy(cx = 0.5f, cy = 0.5f, zoom = 1f, aspect = CropAspect.ORIGINAL, maxSide = 0) else edit.copy(maxSide = 0)
-    LaunchedEffect(base, renderKey, cropMode, logo, cfg, text) {
+    LaunchedEffect(base, renderKey, cropMode, logo, cfg, text, figurina) {
         delay(40)
         shown = withContext(Dispatchers.Default) {
             val r = EditRenderer.render(base, renderKey, crop = !cropMode, maxSideOverride = 0)
+            if (!cropMode && figurina.enabled) FigurinaRenderer.draw(r, figurina, FigurinaRenderer.assets(ctx))
             if (!cropMode && logo != null) WatermarkRenderer.draw(r, logo.asAndroidBitmap(), cfg, 7L)
             if (!cropMode) TextStampRenderer.draw(r, text)
             r.asImageBitmap()
@@ -740,6 +751,50 @@ private fun LogoTile(label: String, selected: Boolean, onClick: () -> Unit, cont
     }
 }
 
+
+// ------------------------------------------------------------------ Figurina
+
+@Composable
+private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: PhotoEdit, many: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.figurina) Pista.Red else Pista.Card)
+            .clickable { vm.setFigurina(!item.figurina, item.slogan) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("FIGURINA PAOLO SASSO", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+            Text("Onde rosse, nome in alto, stemma e scritta in basso", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+        }
+        Switch(item.figurina, { vm.setFigurina(it, item.slogan) },
+            colors = SwitchDefaults.colors(checkedTrackColor = Color.White, checkedThumbColor = Pista.Red))
+    }
+    if (item.figurina) {
+        val t = item.tags
+        val lists = ui.tagLists
+        DropdownField("Nome atleta", t.athlete, lists.athletes.map { Option(it.label, it.name) },
+            onValue = { vm.updateTags(t.copy(athlete = it)) },
+            onPick = { o ->
+                val a = lists.athletes.firstOrNull { it.name == o.value }
+                vm.updateTags(t.copy(athlete = o.value, bib = a?.bib?.ifBlank { t.bib } ?: t.bib, team = a?.team?.ifBlank { t.team } ?: t.team))
+            },
+            onAdd = { v -> vm.updateTagLists { it.withAthlete(Athlete(v, t.bib, t.team)) }; vm.updateTags(t.copy(athlete = v)) },
+            onRemove = null)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Motto \"Cresciamo nello Sport\"", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Switch(item.slogan, { vm.setFigurina(true, it) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Pista.Red, checkedThumbColor = Color.White))
+        }
+        if (edit.aspect != CropAspect.PORTRAIT) TextButton(
+            onClick = { vm.updateEdit(edit.copy(aspect = CropAspect.PORTRAIT, zoom = 1f, cx = 0.5f, cy = 0.5f)) },
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("Usa il formato figurina 4:5", color = Pista.RedSoft, fontWeight = FontWeight.Bold) }
+        Text("Il nome è quello del tag Atleta. Il tuo logo resta se lo hai scelto in Logo (puoi mettere \"Nessuno\").",
+            color = Pista.Mute, fontSize = 12.sp)
+        if (many) TextButton(onClick = vm::applyLogoToAll, contentPadding = PaddingValues(0.dp)) {
+            Text("Figurina su tutte le foto", color = Pista.RedSoft, fontWeight = FontWeight.Bold)
+        }
+    }
+}
 
 // ------------------------------------------------------------------ Fine
 
