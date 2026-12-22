@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import it.dd.watermark.core.PhotoEdit
+import it.dd.watermark.core.PhotoTags
+import it.dd.watermark.core.ProcessResult
 import it.dd.watermark.core.WatermarkConfig
 import it.dd.watermark.core.WatermarkEngine
 import it.dd.watermark.data.LogEntry
@@ -80,23 +82,32 @@ data class UiState(
     val message: String? = null,
 )
 
-data class EditItem(val uri: Uri, val edit: PhotoEdit = PhotoEdit(), val tag: String = "")
+enum class ItemState { DA_FARE, IN_SALVATAGGIO, SALVATA, ERRORE }
 
-enum class EditorStep { EDIT, TAG, SAVING, DONE }
+/** Una foto nella sezione Elabora. logo null = senza logo. */
+data class EditItem(
+    val uri: Uri,
+    val edit: PhotoEdit = PhotoEdit(),
+    val tags: PhotoTags = PhotoTags(),
+    val logo: String? = null,
+    val tagsTouched: Boolean = false,
+    val state: ItemState = ItemState.DA_FARE,
+    val output: Uri? = null,
+    val error: String? = null,
+)
 
-/** Flusso "Nuove foto": scegli → modifica → tagga → salva. */
+enum class EditorStep { EDIT, DONE }
+
+/** Sezione "Elabora": per ogni foto modifiche, tag, logo; poi la successiva. */
 data class EditorSession(
     val items: List<EditItem>,
     val index: Int = 0,
     val step: EditorStep = EditorStep.EDIT,
-    val withLogo: Boolean = true,
-    val sameTag: Boolean = true,
-    val sharedTag: String = "",
-    val saved: List<Uri> = emptyList(),
-    val failed: Int = 0,
 ) {
     val current get() = items[index.coerceIn(0, items.lastIndex)]
-    fun tagFor(i: Int) = if (sameTag) sharedTag else items[i].tag
+    val isLast get() = index >= items.lastIndex
+    val saved get() = items.mapNotNull { it.output }
+    val pending get() = items.count { it.state == ItemState.IN_SALVATAGGIO }
 }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -399,22 +410,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(t: ThemeMode) { prefs.themeMode = t; _ui.update { it.copy(theme = t) } }
     fun toast(msg: String?) = _ui.update { it.copy(message = msg) }
 
-    // ------------------------------------------------------------ Nuove foto: modifica, tag, salvataggio
+    // ------------------------------------------------------------ Elabora: modifiche, tag, logo, salvataggio
 
     private fun editor(f: (EditorSession) -> EditorSession) = _ui.update { u -> u.copy(editor = u.editor?.let(f)) }
 
+    private fun editItem(i: Int, f: (EditItem) -> EditItem) = editor { s ->
+        s.copy(items = s.items.mapIndexed { j, it -> if (j == i) f(it) else it })
+    }
+
     fun startEditor(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        _ui.update { it.copy(editor = EditorSession(uris.distinct().map { u -> EditItem(u) })) }
+        val base = PhotoTags(album = prefs.outputAlbum)
+        val logo = _ui.value.activeLogo
+        _ui.update { it.copy(editor = EditorSession(uris.distinct().map { u -> EditItem(u, tags = base, logo = logo) })) }
     }
 
     fun closeEditor() = _ui.update { it.copy(editor = null) }
 
-    fun editorSelect(i: Int) = editor { it.copy(index = i.coerceIn(0, it.items.lastIndex)) }
+    fun editorSelect(i: Int) = editor { it.copy(index = i.coerceIn(0, it.items.lastIndex), step = EditorStep.EDIT) }
 
     fun editorStep(step: EditorStep) = editor { it.copy(step = step) }
 
-    /** Modifica la foto corrente; la dimensione d'uscita vale sempre per tutte. */
+    /** Modifica la foto corrente; la dimensione d'uscita vale per tutte. */
     fun updateEdit(edit: PhotoEdit) = editor { s ->
         s.copy(items = s.items.mapIndexed { i, it ->
             when {
@@ -425,35 +442,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    /** Copia colore, rotazione e proporzioni della foto corrente su tutte (il ritaglio resta centrato su ognuna). */
-    fun applyEditToAll() = editor { s ->
+    /** Copia luce, colore e nitidezza della foto corrente su tutte quelle non ancora salvate. */
+    fun applyLookToAll() = editor { s ->
         val e = s.current.edit
-        s.copy(items = s.items.map { it.copy(edit = it.edit.styleFrom(e)) })
+        s.copy(items = s.items.map { if (it.state == ItemState.DA_FARE) it.copy(edit = it.edit.withLookOf(e)) else it })
     }
 
-    fun setItemTag(i: Int, tag: String) = editor { s ->
-        s.copy(items = s.items.mapIndexed { j, it -> if (j == i) it.copy(tag = tag) else it })
+    fun updateTags(t: PhotoTags) = editor { s ->
+        s.copy(items = s.items.mapIndexed { i, it -> if (i == s.index) it.copy(tags = t, tagsTouched = true) else it })
     }
 
-    fun setSharedTag(tag: String) = editor { it.copy(sharedTag = tag) }
-    fun setSameTag(same: Boolean) = editor { it.copy(sameTag = same) }
-    fun setWithLogo(on: Boolean) = editor { it.copy(withLogo = on) }
+    fun setItemLogo(name: String?) = editor { s ->
+        s.copy(items = s.items.mapIndexed { i, it -> if (i == s.index) it.copy(logo = name) else it })
+    }
 
-    fun saveEditor() {
+    /** Salva la foto corrente (in sottofondo) e passa alla successiva, portandosi dietro album, società e gara. */
+    fun saveAndNext() {
         val s = _ui.value.editor ?: return
-        if (s.withLogo && _ui.value.logo == null) { toast("Scegli prima il logo in \"Logo e stile\""); return }
-        editor { it.copy(step = EditorStep.SAVING) }
+        val i = s.index
+        val item = s.items[i]
+        if (item.state != ItemState.SALVATA && item.state != ItemState.IN_SALVATAGGIO) saveItem(i, item)
+        editor { cur ->
+            if (cur.isLast) cur.copy(step = EditorStep.DONE)
+            else {
+                val next = cur.items[i + 1]
+                val carried = if (next.tagsTouched) next else next.copy(
+                    tags = next.tags.copy(album = item.tags.album, team = item.tags.team, race = item.tags.race),
+                    logo = item.logo,
+                )
+                cur.copy(index = i + 1, items = cur.items.mapIndexed { j, it -> if (j == i + 1) carried else it })
+            }
+        }
+    }
+
+    private fun saveItem(i: Int, item: EditItem) {
+        editItem(i) { it.copy(state = ItemState.IN_SALVATAGGIO, error = null) }
         viewModelScope.launch {
-            val outs = WatermarkEngine.processEdited(ctx, s.items.map { it.uri to it.edit }, s.withLogo)
-            withContext(Dispatchers.IO) {
-                outs.forEachIndexed { i, out ->
-                    val tag = s.tagFor(i).trim()
-                    if (out != null && tag.isNotEmpty()) store.setTag(out.toString(), tag, null)
+            val job = WatermarkEngine.EditJob(item.uri, item.edit, item.tags, item.tags.album, item.logo)
+            when (val r = WatermarkEngine.processEdited(ctx, job)) {
+                is ProcessResult.Success -> {
+                    withContext(Dispatchers.IO) { store.setTags(r.output.toString(), item.tags) }
+                    editItem(i) { it.copy(state = ItemState.SALVATA, output = r.output) }
                 }
+                is ProcessResult.Failure -> editItem(i) { it.copy(state = ItemState.ERRORE, error = r.message) }
+                is ProcessResult.Skipped -> editItem(i) { it.copy(state = ItemState.ERRORE, error = r.reason) }
             }
             refreshStats()
-            val saved = outs.filterNotNull()
-            editor { it.copy(step = EditorStep.DONE, saved = saved, failed = outs.size - saved.size) }
         }
+    }
+
+    /** Riprova le foto non salvate. */
+    fun retryFailed() {
+        _ui.value.editor?.items?.forEachIndexed { i, it -> if (it.state == ItemState.ERRORE) saveItem(i, it) }
+    }
+
+    /** Valori già usati, per i suggerimenti dei campi tag. */
+    fun tagSuggestions(): Map<String, List<String>> {
+        val all = runCatching { store.fullTags().values.toList() }.getOrDefault(emptyList())
+        fun top(f: (PhotoTags) -> String) = all.map(f).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
+        return mapOf("album" to (listOf(prefs.outputAlbum) + top { it.album }).distinct(), "team" to top { it.team },
+            "athlete" to top { it.athlete }, "bib" to top { it.bib }, "race" to top { it.race })
     }
 }

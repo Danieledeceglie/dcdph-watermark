@@ -3,57 +3,71 @@ package it.dd.watermark.ui
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.RotateLeft
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -76,152 +91,217 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import it.dd.watermark.core.AutoEnhance
 import it.dd.watermark.core.CropAspect
 import it.dd.watermark.core.EditGeometry
 import it.dd.watermark.core.EditRenderer
-import it.dd.watermark.core.EngineState
+import it.dd.watermark.core.Look
 import it.dd.watermark.core.PhotoEdit
+import it.dd.watermark.core.PhotoTags
 import it.dd.watermark.core.WatermarkConfig
 import it.dd.watermark.core.WatermarkRenderer
+import it.dd.watermark.share.WhatsAppShare
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class Tool(val label: String, val icon: ImageVector) {
-    CROP("Taglia", Icons.Rounded.Crop), ROTATE("Ruota", Icons.AutoMirrored.Rounded.RotateRight),
-    LIGHT("Luce", Icons.Rounded.Tune), SIZE("Dimensione", Icons.Rounded.PhotoSizeSelectLarge)
+    AUTO("Suggerimenti", Icons.Rounded.AutoAwesome),
+    CROP("Taglia", Icons.Rounded.Crop),
+    ADJUST("Regola", Icons.Rounded.Tune),
+    SIZE("Dimensione", Icons.Rounded.PhotoSizeSelectLarge),
+    TAG("Tag", Icons.AutoMirrored.Rounded.Label),
+    LOGO("Logo", Icons.Rounded.WaterDrop),
+}
+
+/** Cursori della scheda Regola, come in Google Foto. */
+private enum class Adj(val label: String, val min: Float, val get: (PhotoEdit) -> Float, val set: (PhotoEdit, Float) -> PhotoEdit) {
+    EXPOSURE("Luminosità", -1f, { it.exposure }, { e, v -> e.copy(exposure = v) }),
+    CONTRAST("Contrasto", -1f, { it.contrast }, { e, v -> e.copy(contrast = v) }),
+    HIGHLIGHTS("Alte luci", -1f, { it.highlights }, { e, v -> e.copy(highlights = v) }),
+    SHADOWS("Ombre", -1f, { it.shadows }, { e, v -> e.copy(shadows = v) }),
+    WHITES("Bianchi", -1f, { it.whites }, { e, v -> e.copy(whites = v) }),
+    BLACKS("Neri", -1f, { it.blacks }, { e, v -> e.copy(blacks = v) }),
+    SATURATION("Saturazione", -1f, { it.saturation }, { e, v -> e.copy(saturation = v) }),
+    WARMTH("Calore", -1f, { it.warmth }, { e, v -> e.copy(warmth = v) }),
+    TINT("Tinta", -1f, { it.tint }, { e, v -> e.copy(tint = v) }),
+    SHARPEN("Nitidezza", 0f, { it.sharpen }, { e, v -> e.copy(sharpen = v) }),
+    CLARITY("Definizione", -1f, { it.clarity }, { e, v -> e.copy(clarity = v) }),
+    VIGNETTE("Vignettatura", 0f, { it.vignette }, { e, v -> e.copy(vignette = v) }),
 }
 
 private val SIZES = listOf(0 to "Originale", 4096 to "4096 px", 2560 to "2560 px", 2048 to "2048 px", 1600 to "1600 px", 1080 to "1080 px")
 
-/** Schermata a tutto schermo: modifica → tag → salvataggio → fatto. */
+private const val PREVIEW_SIDE = 1200
+
+/** Sezione ELABORA a tutto schermo: una foto alla volta, poi la successiva. */
 @Composable
 internal fun EditorScreen(
     vm: MainViewModel,
     ui: UiState,
     s: EditorSession,
-    engine: EngineState,
     onMore: () -> Unit,
     onGallery: () -> Unit,
 ) {
     BackHandler {
-        when (s.step) {
-            EditorStep.TAG -> vm.editorStep(EditorStep.EDIT)
-            EditorStep.SAVING -> Unit
-            else -> vm.closeEditor()
-        }
+        if (s.step == EditorStep.DONE) vm.closeEditor()
+        else if (s.index > 0) vm.editorSelect(s.index - 1) else vm.closeEditor()
     }
-    Box(Modifier.fillMaxSize().background(Pista.Deep).statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Pista.Deep).statusBarsPadding().navigationBarsPadding().imePadding()) {
         when (s.step) {
             EditorStep.EDIT -> EditStep(vm, ui, s)
-            EditorStep.TAG -> TagStep(vm, ui, s)
-            EditorStep.SAVING -> SavingStep(s, engine)
-            EditorStep.DONE -> DoneStep(vm, ui, s, onMore, onGallery)
+            EditorStep.DONE -> DoneStep(vm, s, onMore, onGallery)
         }
     }
 }
 
-@Composable
-private fun TopRow(title: String, onClose: () -> Unit, action: String?, onAction: () -> Unit, closeIcon: ImageVector = Icons.Rounded.Close) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClose) { Icon(closeIcon, contentDescription = "Chiudi", tint = Color.White) }
-        Text(title, color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
-        if (action != null) Button(
-            onClick = onAction, shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White),
-        ) { Text(action, fontWeight = FontWeight.Black, letterSpacing = 1.sp) }
-    }
-}
-
-// ------------------------------------------------------------------ 1. Modifica
+// ------------------------------------------------------------------ Foto per foto
 
 @Composable
 private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
     val ctx = LocalContext.current
-    var tool by remember { mutableStateOf(Tool.CROP) }
+    var tool by remember { mutableStateOf(Tool.AUTO) }
+    var showOriginal by remember { mutableStateOf(false) }
     val item = s.current
     val edit = item.edit
-    // Foto ridotta per l'anteprima + dimensioni originali (per mostrare la risoluzione d'uscita).
     var base by remember(item.uri) { mutableStateOf<Bitmap?>(null) }
     var orig by remember(item.uri) { mutableStateOf(IntSize.Zero) }
     LaunchedEffect(item.uri) {
+        showOriginal = false
         withContext(Dispatchers.IO) {
             runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, item.uri)) { d, info, _ ->
                     orig = IntSize(info.size.width, info.size.height)
-                    val sc = max(info.size.width, info.size.height) / 1440f
+                    val sc = max(info.size.width, info.size.height) / PREVIEW_SIDE.toFloat()
                     if (sc > 1f) d.setTargetSize((info.size.width / sc).roundToInt(), (info.size.height / sc).roundToInt())
                     d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 }
             }.getOrNull()
         }?.let { base = it }
     }
+    val logoThumb = item.logo?.let { n -> ui.logos.firstOrNull { it.name == n }?.thumb }
 
     Column(Modifier.fillMaxSize()) {
-        TopRow(
-            title = if (s.items.size > 1) "MODIFICA ${s.index + 1}/${s.items.size}" else "MODIFICA",
-            onClose = vm::closeEditor, action = "AVANTI", onAction = { vm.editorStep(EditorStep.TAG) },
-        )
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            val b = base
-            if (b == null) Text("Carico la foto…", color = Pista.Mute)
-            else PreviewCanvas(b, edit, cropMode = tool == Tool.CROP, logo = if (s.withLogo) ui.logo else null, cfg = ui.config) {
-                vm.updateEdit(it)
+        // Barra in alto
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = vm::closeEditor) { Icon(Icons.Rounded.Close, contentDescription = "Chiudi", tint = Color.White) }
+            Column(Modifier.weight(1f)) {
+                Text("ELABORA", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                Text("Foto ${s.index + 1} di ${s.items.size}", color = Pista.Mute, fontSize = 12.sp)
+            }
+            IconButton(onClick = { showOriginal = !showOriginal }) {
+                Icon(if (showOriginal) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = "Originale", tint = if (showOriginal) Pista.Red else Color.White)
+            }
+            Button(
+                onClick = vm::saveAndNext, shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) {
+                Text(if (s.isLast) "SALVA" else "SUCCESSIVA", fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+                Spacer(Modifier.width(4.dp))
+                Icon(if (s.isLast) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(18.dp))
             }
         }
+        // Anteprima: tocca per vedere l'originale
+        Box(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp)
+                .pointerInput(Unit) { detectTapGestures(onTap = { showOriginal = !showOriginal }) },
+            contentAlignment = Alignment.Center,
+        ) {
+            val b = base
+            when {
+                b == null -> CircularProgressIndicator(color = Pista.Red)
+                showOriginal -> Image(b.asImageBitmap(), contentDescription = "Originale", contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize())
+                else -> PreviewCanvas(b, edit, cropMode = tool == Tool.CROP, logo = logoThumb, cfg = ui.config, onEdit = vm::updateEdit)
+            }
+            Text(
+                if (showOriginal) "ORIGINALE · tocca per tornare" else "Tocca la foto per vedere l'originale",
+                color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp).clip(CircleShape)
+                    .background((if (showOriginal) Pista.Red else Color.Black).copy(alpha = 0.6f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        // Striscia delle foto
         if (s.items.size > 1) LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             itemsIndexed(s.items, key = { _, it -> it.uri.toString() }) { i, it ->
                 Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
-                        .border(BorderStroke(if (i == s.index) 3.dp else 0.dp, Pista.Red), RoundedCornerShape(12.dp))
-                ) { Thumb(it.uri, 56.dp) { vm.editorSelect(i) } }
+                    Modifier.size(52.dp).clip(RoundedCornerShape(10.dp))
+                        .border(BorderStroke(if (i == s.index) 3.dp else 0.dp, Pista.Red), RoundedCornerShape(10.dp))
+                ) {
+                    Thumb(it.uri, 52.dp) { vm.editorSelect(i) }
+                    StateBadge(it.state, Modifier.align(Alignment.BottomEnd).padding(3.dp))
+                }
             }
         }
         // Pannello dello strumento
         Column(
-            Modifier.fillMaxWidth().background(Pista.Navy).padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().background(Pista.Navy).heightIn(max = 300.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (tool) {
+                Tool.AUTO -> AutoPanel(edit, base, vm::updateEdit)
                 Tool.CROP -> CropPanel(edit, vm::updateEdit)
-                Tool.ROTATE -> RotatePanel(edit, vm::updateEdit)
-                Tool.LIGHT -> LightPanel(edit, vm::updateEdit)
+                Tool.ADJUST -> AdjustPanel(edit, vm::updateEdit)
                 Tool.SIZE -> SizePanel(edit, orig, vm::updateEdit)
+                Tool.TAG -> TagPanel(vm, item.tags)
+                Tool.LOGO -> LogoPanel(ui, item.logo, vm::setItemLogo)
             }
-            if (s.items.size > 1 && tool != Tool.SIZE) TextButton(onClick = vm::applyEditToAll, contentPadding = PaddingValues(0.dp)) {
-                Text("Applica a tutte le ${s.items.size} foto", color = Pista.RedSoft, fontWeight = FontWeight.Bold)
+            if (s.items.size > 1 && (tool == Tool.AUTO || tool == Tool.ADJUST)) {
+                TextButton(onClick = vm::applyLookToAll, contentPadding = PaddingValues(0.dp)) {
+                    Text("Applica questa luce a tutte le foto", color = Pista.RedSoft, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().background(Pista.Navy).padding(bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().background(Pista.Navy).horizontalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
             Tool.entries.forEach { t ->
                 val on = t == tool
                 Column(
-                    Modifier.weight(1f).clickable { tool = t }.padding(vertical = 8.dp),
+                    Modifier.width(76.dp).clickable { tool = t; showOriginal = false }.padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(t.icon, null, tint = if (on) Pista.Red else Pista.Mute)
-                    Text(t.label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp,
-                        color = if (on) Color.White else Pista.Mute)
+                    Text(t.label.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp,
+                        color = if (on) Color.White else Pista.Mute, maxLines = 1)
                 }
             }
         }
     }
 }
 
+@Composable
+private fun StateBadge(state: ItemState, modifier: Modifier) {
+    when (state) {
+        ItemState.SALVATA -> Icon(Icons.Rounded.CheckCircle, null, tint = Pista.Live,
+            modifier = modifier.size(16.dp).clip(CircleShape).background(Color.White))
+        ItemState.IN_SALVATAGGIO -> CircularProgressIndicator(modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+        ItemState.ERRORE -> Icon(Icons.Rounded.ErrorOutline, null, tint = Pista.Red,
+            modifier = modifier.size(16.dp).clip(CircleShape).background(Color.White))
+        ItemState.DA_FARE -> Unit
+    }
+}
+
 /**
- * Anteprima: in modalità ritaglio mostra la foto intera con il riquadro (trascina per spostare, pizzica per lo zoom);
+ * Anteprima: in modalità ritaglio la foto intera con il riquadro (trascina per spostare, pizzica per ingrandire);
  * altrimenti il risultato finale con il logo.
  */
 @Composable
@@ -234,10 +314,9 @@ private fun PreviewCanvas(
     onEdit: (PhotoEdit) -> Unit,
 ) {
     var shown by remember { mutableStateOf<ImageBitmap?>(null) }
-    // Il ritaglio non cambia l'immagine mostrata in modalità ritaglio: si ridisegna solo per colore/rotazione.
     val renderKey = if (cropMode) edit.copy(cx = 0.5f, cy = 0.5f, zoom = 1f, aspect = CropAspect.ORIGINAL, maxSide = 0) else edit.copy(maxSide = 0)
     LaunchedEffect(base, renderKey, cropMode, logo, cfg) {
-        delay(30)
+        delay(40)
         shown = withContext(Dispatchers.Default) {
             val r = EditRenderer.render(base, renderKey, crop = !cropMode, maxSideOverride = 0)
             if (!cropMode && logo != null) WatermarkRenderer.draw(r, logo.asAndroidBitmap(), cfg, 7L)
@@ -295,18 +374,46 @@ private fun PreviewCanvas(
 }
 
 @Composable
-private fun ChipsRow(content: @Composable () -> Unit) =
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+private fun ChipsRow(content: @Composable RowScope.() -> Unit) =
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
-private fun PistaChip(label: String, selected: Boolean, onClick: () -> Unit) = FilterChip(
-    selected = selected, onClick = onClick, label = { Text(label, fontWeight = FontWeight.Bold) },
+private fun PistaChip(label: String, selected: Boolean, dot: Boolean = false, onClick: () -> Unit) = FilterChip(
+    selected = selected, onClick = onClick,
+    label = { Text(if (dot) "$label •" else label, fontWeight = FontWeight.Bold) },
     colors = FilterChipDefaults.filterChipColors(
-        containerColor = Pista.Card, labelColor = Pista.Mute,
+        containerColor = Pista.Card, labelColor = if (dot) Color.White else Pista.Mute,
         selectedContainerColor = Pista.Red, selectedLabelColor = Color.White,
     ),
     border = null,
 )
+
+@Composable
+private fun AutoPanel(e: PhotoEdit, base: Bitmap?, onEdit: (PhotoEdit) -> Unit) {
+    Button(
+        enabled = base != null,
+        onClick = {
+            val b = base ?: return@Button
+            val small = Bitmap.createScaledBitmap(b, 256, (256f * b.height / b.width).roundToInt().coerceAtLeast(1), true)
+            val px = IntArray(small.width * small.height)
+            small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
+            onEdit(AutoEnhance.suggest(px, e))
+        },
+        modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (e.look == "AUTO") Pista.Live else Pista.Red, contentColor = Color.White),
+    ) {
+        Icon(Icons.Rounded.AutoAwesome, null)
+        Spacer(Modifier.width(8.dp))
+        Text(if (e.look == "AUTO") "MIGLIORATA ✓" else "MIGLIORA AUTOMATICAMENTE", fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+    }
+    Text("Luce, colori e nitidezza calcolati sulla foto. Poi puoi ritoccare in Regola.", color = Pista.Mute, fontSize = 12.sp)
+    ChipsRow {
+        Look.entries.forEach { l ->
+            PistaChip(l.label, e.look == l.name || (l == Look.NONE && e.look.isEmpty() && !e.hasPixelWork)) { onEdit(l.apply(e)) }
+        }
+    }
+}
 
 @Composable
 private fun CropPanel(e: PhotoEdit, onEdit: (PhotoEdit) -> Unit) {
@@ -315,56 +422,57 @@ private fun CropPanel(e: PhotoEdit, onEdit: (PhotoEdit) -> Unit) {
             PistaChip(a.label, e.aspect == a) { onEdit(e.copy(aspect = a, zoom = 1f, cx = 0.5f, cy = 0.5f)) }
         }
     }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SmallTool("Sinistra", Icons.AutoMirrored.Rounded.RotateLeft) { onEdit(e.copy(quarterTurns = e.turns + 3, cx = 0.5f, cy = 0.5f)) }
+        SmallTool("Destra", Icons.AutoMirrored.Rounded.RotateRight) { onEdit(e.copy(quarterTurns = e.turns + 1, cx = 0.5f, cy = 0.5f)) }
+        SmallTool(if (e.flip) "Specchiata" else "Specchia", Icons.Rounded.Flip) { onEdit(e.copy(flip = !e.flip)) }
+    }
+    ValueSlider("Raddrizza", e.straighten / 15f, min = -1f, suffix = { "${"%.1f".format(it * 15f)}°" }) { onEdit(e.copy(straighten = it * 15f)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Trascina per spostare, pizzica per ingrandire", color = Pista.Mute, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        TextButton(onClick = { onEdit(e.copy(aspect = CropAspect.ORIGINAL, zoom = 1f, cx = 0.5f, cy = 0.5f)) }) {
+        Text("Trascina il riquadro per spostarlo, pizzica per ingrandire", color = Pista.Mute, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = { onEdit(e.copy(aspect = CropAspect.ORIGINAL, zoom = 1f, cx = 0.5f, cy = 0.5f, straighten = 0f, quarterTurns = 0, flip = false)) }) {
             Text("Ripristina", color = Color.White)
         }
     }
 }
 
 @Composable
-private fun RotatePanel(e: PhotoEdit, onEdit: (PhotoEdit) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        BigTool("Sinistra", Icons.AutoMirrored.Rounded.RotateLeft) { onEdit(e.copy(quarterTurns = e.turns + 3, cx = 0.5f, cy = 0.5f)) }
-        BigTool("Destra", Icons.AutoMirrored.Rounded.RotateRight) { onEdit(e.copy(quarterTurns = e.turns + 1, cx = 0.5f, cy = 0.5f)) }
-        BigTool(if (e.flip) "Specchiata" else "Specchia", Icons.Rounded.Flip) { onEdit(e.copy(flip = !e.flip)) }
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.BigTool(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun RowScope.SmallTool(label: String, icon: ImageVector, onClick: () -> Unit) {
     Column(
-        Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Pista.Card).clickable(onClick = onClick).padding(vertical = 12.dp),
+        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Pista.Card).clickable(onClick = onClick).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = Color.White)
-        Spacer(Modifier.height(4.dp))
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun ColumnScope.LightPanel(e: PhotoEdit, onEdit: (PhotoEdit) -> Unit) {
-    LightSlider("Esposizione", e.exposure) { onEdit(e.copy(exposure = it)) }
-    LightSlider("Contrasto", e.contrast) { onEdit(e.copy(contrast = it)) }
-    LightSlider("Saturazione", e.saturation) { onEdit(e.copy(saturation = it)) }
-    LightSlider("Calore", e.warmth) { onEdit(e.copy(warmth = it)) }
-    if (e.hasColor) TextButton(onClick = { onEdit(e.copy(exposure = 0f, contrast = 0f, saturation = 0f, warmth = 0f)) },
-        contentPadding = PaddingValues(0.dp)) { Text("Ripristina luce", color = Color.White) }
+private fun AdjustPanel(e: PhotoEdit, onEdit: (PhotoEdit) -> Unit) {
+    var sel by remember { mutableStateOf(Adj.EXPOSURE) }
+    ChipsRow { Adj.entries.forEach { a -> PistaChip(a.label, a == sel, dot = a.get(e) != 0f) { sel = a } } }
+    ValueSlider(sel.label, sel.get(e), min = sel.min) { onEdit(sel.set(e, it).copy(look = "")) }
+    if (e.hasPixelWork) TextButton(onClick = { onEdit(e.resetLight()) }, contentPadding = PaddingValues(0.dp)) {
+        Text("Azzera tutte le regolazioni", color = Color.White)
+    }
 }
 
 @Composable
-private fun LightSlider(label: String, value: Float, onChange: (Float) -> Unit) {
+private fun ValueSlider(
+    label: String,
+    value: Float,
+    min: Float,
+    suffix: (Float) -> String = { v -> (v * 100).roundToInt().let { if (it > 0) "+$it" else "$it" } },
+    onChange: (Float) -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(96.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(92.dp))
         Slider(
-            value = value, onValueChange = { onChange(if (kotlin.math.abs(it) < 0.04f) 0f else it) }, valueRange = -1f..1f,
-            modifier = Modifier.weight(1f).height(32.dp),
+            value = value, onValueChange = { onChange(if (abs(it) < 0.03f) 0f else it) }, valueRange = min..1f,
+            modifier = Modifier.weight(1f).height(36.dp),
             colors = SliderDefaults.colors(thumbColor = Pista.Red, activeTrackColor = Pista.Red, inactiveTrackColor = Pista.Card),
         )
-        Text((value * 100).roundToInt().let { if (it > 0) "+$it" else "$it" }, color = Pista.Mute, fontSize = 12.sp,
-            modifier = Modifier.width(36.dp))
+        Text(suffix(value), color = Pista.Mute, fontSize = 12.sp, modifier = Modifier.width(44.dp))
     }
 }
 
@@ -375,126 +483,130 @@ private fun SizePanel(e: PhotoEdit, orig: IntSize, onEdit: (PhotoEdit) -> Unit) 
         val (w, h) = EditGeometry.outputSize(orig.width, orig.height, e)
         "Questa foto: ${w}×${h} px · ${"%.1f".format(w * h / 1_000_000f)} MP"
     } else ""
-    Text("Lato lungo massimo, vale per tutte le foto. $outText", color = Pista.Mute, fontSize = 13.sp)
+    Text("Lato lungo massimo, vale per tutte le foto. $outText", color = Pista.Mute, fontSize = 12.sp)
 }
 
-// ------------------------------------------------------------------ 2. Tag
-
 @Composable
-private fun TagStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
-    val recent = remember(ui.tags) {
-        ui.tags.values.map { it.first.trim() }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount()
-            .entries.sortedByDescending { it.value }.map { it.key }.take(12)
-    }
-    Column(Modifier.fillMaxSize()) {
-        TopRow("TAG", onClose = { vm.editorStep(EditorStep.EDIT) }, action = null, onAction = {},
-            closeIcon = Icons.AutoMirrored.Rounded.ArrowBack)
-        LazyColumn(
-            Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                Text("CHI C'È\nNELLE FOTO?", color = Color.White, fontWeight = FontWeight.Black, fontSize = 30.sp, lineHeight = 32.sp)
-                Spacer(Modifier.height(6.dp))
-                Text("Nome dell'atleta, pettorale o squadra: serve per ritrovarle e inviarle.", color = Pista.Mute)
-            }
-            if (s.items.size > 1) item {
-                SwitchRow("Stesso tag per tutte le ${s.items.size} foto", s.sameTag, vm::setSameTag)
-            }
-            if (s.sameTag || s.items.size == 1) {
-                item {
-                    TagField(s.sharedTag, vm::setSharedTag)
-                    if (recent.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        ChipsRow { recent.forEach { r -> PistaChip(r, s.sharedTag == r) { vm.setSharedTag(r) } } }
-                    }
-                }
-            } else itemsIndexed(s.items, key = { _, it -> it.uri.toString() }) { i, it ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Thumb(it.uri, 64.dp) { vm.editorSelect(i); vm.editorStep(EditorStep.EDIT) }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        TagField(it.tag) { t -> vm.setItemTag(i, t) }
-                        if (recent.isNotEmpty()) ChipsRow { recent.take(5).forEach { r -> PistaChip(r, it.tag == r) { vm.setItemTag(i, r) } } }
-                    }
-                }
-            }
-            item { SwitchRow("Aggiungi il logo \"${ui.activeLogo?.removeSuffix(".png") ?: "—"}\"", s.withLogo, vm::setWithLogo) }
+private fun TagPanel(vm: MainViewModel, t: PhotoTags) {
+    var sugg by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var focus by remember { mutableStateOf("athlete") }
+    LaunchedEffect(Unit) { sugg = withContext(Dispatchers.IO) { vm.tagSuggestions() } }
+    val fields = listOf(
+        Triple("album", "Album", t.album), Triple("team", "Società", t.team), Triple("athlete", "Atleta", t.athlete),
+        Triple("bib", "Pettorale", t.bib), Triple("race", "Gara", t.race),
+    )
+    fun set(key: String, v: String) = vm.updateTags(
+        when (key) {
+            "album" -> t.copy(album = v)
+            "team" -> t.copy(team = v)
+            "athlete" -> t.copy(athlete = v)
+            "bib" -> t.copy(bib = v)
+            else -> t.copy(race = v)
         }
-        Column(Modifier.fillMaxWidth().background(Pista.Navy).padding(16.dp)) {
-            Text("Salvate nell'album \"${ui.outputAlbum}\". Le originali restano intatte.", color = Pista.Mute, fontSize = 13.sp)
-            Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = vm::saveEditor, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White),
-            ) {
-                Text(if (s.items.size == 1) "SALVA LA FOTO" else "SALVA ${s.items.size} FOTO", fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp, fontSize = 16.sp)
+    )
+    fields.chunked(2).forEach { pair ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { (key, label, value) ->
+                OutlinedTextField(
+                    value, { set(key, it) }, label = { Text(label) }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (key == "bib") KeyboardType.Number else KeyboardType.Text,
+                        capitalization = KeyboardCapitalization.Words),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Pista.Red,
+                        unfocusedBorderColor = Pista.Card, focusedLabelColor = Pista.Red, unfocusedLabelColor = Pista.Mute, cursorColor = Pista.Red),
+                    modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) focus = key },
+                )
             }
         }
     }
+    val list = sugg[focus].orEmpty()
+    if (list.isNotEmpty()) ChipsRow {
+        list.forEach { v -> PistaChip(v, fields.first { it.first == focus }.third == v) { set(focus, v) } }
+    }
+    Text("Album, società e gara restano uguali per la foto successiva.", color = Pista.Mute, fontSize = 12.sp)
 }
 
 @Composable
-private fun TagField(value: String, onChange: (String) -> Unit) = OutlinedTextField(
-    value, onChange, singleLine = true, modifier = Modifier.fillMaxWidth(),
-    placeholder = { Text("es. Marco Rossi o #188") },
-    label = { Text("Tag") },
-)
+private fun LogoPanel(ui: UiState, selected: String?, onSelect: (String?) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LogoTile("Nessuno", selected == null, onClick = { onSelect(null) }) {
+            Icon(Icons.Rounded.Block, null, tint = Pista.Mute, modifier = Modifier.size(32.dp))
+        }
+        ui.logos.forEach { l ->
+            LogoTile(l.name.removeSuffix(".png"), selected == l.name, onClick = { onSelect(l.name) }) {
+                Image(l.thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
+            }
+        }
+    }
+    Text("Posizione, dimensione e trasparenza si regolano in Altro → Logo e stile.", color = Pista.Mute, fontSize = 12.sp)
+}
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Pista.Card).clickable { onChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = Pista.Red, checkedThumbColor = Color.White))
+private fun LogoTile(label: String, selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
+        Box(
+            Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)).background(Pista.Card)
+                .border(BorderStroke(if (selected) 3.dp else 0.dp, Pista.Red), RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+        Text(label, color = if (selected) Color.White else Pista.Mute, fontSize = 11.sp, maxLines = 1, fontWeight = FontWeight.Bold)
     }
 }
 
-// ------------------------------------------------------------------ 3. Salvataggio e fine
+// ------------------------------------------------------------------ Fine
 
 @Composable
-private fun SavingStep(s: EditorSession, engine: EngineState) {
-    Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
-        Text("SALVO LE FOTO…", color = Color.White, fontWeight = FontWeight.Black, fontSize = 28.sp)
-        Spacer(Modifier.height(16.dp))
-        LinearProgressIndicator(
-            progress = { if (engine.total == 0) 0f else (engine.done.toFloat() / engine.total).coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape), color = Pista.Red, trackColor = Pista.Card,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text("${min(engine.done + 1, s.items.size)} di ${s.items.size} · piena risoluzione, dati EXIF conservati", color = Pista.Mute)
+private fun DoneStep(vm: MainViewModel, s: EditorSession, onMore: () -> Unit, onGallery: () -> Unit) {
+    val ctx = LocalContext.current
+    val saved = s.saved
+    val errors = s.items.count { it.state == ItemState.ERRORE }
+    val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val c = res.data?.data?.let { WhatsAppShare.readPickedPhone(ctx, it) } ?: return@rememberLauncherForActivityResult
+        val caption = "📷 Daniele de Ceglie" + (c.name?.let { "\nEcco le tue foto, $it!" } ?: "")
+        runCatching { ctx.startActivity(WhatsAppShare.buildMultiIntent(ctx, saved, caption, c.phone)) }
+            .onFailure { vm.toast("Impossibile aprire WhatsApp") }
     }
-}
-
-@Composable
-private fun DoneStep(vm: MainViewModel, ui: UiState, s: EditorSession, onMore: () -> Unit, onGallery: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Spacer(Modifier.weight(1f))
-        Icon(Icons.Rounded.CheckCircle, null, tint = Pista.Live, modifier = Modifier.size(64.dp))
-        Text(if (s.saved.size == 1) "FOTO\nSALVATA." else "${s.saved.size} FOTO\nSALVATE.", color = Color.White,
-            fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 42.sp)
-        val tag = if (s.sameTag) s.sharedTag.trim() else ""
-        Text(buildString {
-            append("Nell'album \"${ui.outputAlbum}\"")
-            if (tag.isNotEmpty()) append(", con il tag \"$tag\"")
-            append('.')
-            if (s.failed > 0) append(" ${s.failed} non salvate: guarda lo Storico.")
-        }, color = Pista.Mute)
-        if (s.saved.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(s.saved.take(10), key = { _, u -> u.toString() }) { _, u -> Thumb(u, 72.dp) {} }
+        if (s.pending > 0) {
+            CircularProgressIndicator(color = Pista.Red, modifier = Modifier.size(56.dp))
+            Text("SALVO LE FOTO…", color = Color.White, fontWeight = FontWeight.Black, fontSize = 34.sp)
+            Text("${saved.size} di ${s.items.size} pronte · piena risoluzione, dati EXIF conservati", color = Pista.Mute)
+        } else {
+            Icon(Icons.Rounded.CheckCircle, null, tint = Pista.Live, modifier = Modifier.size(64.dp))
+            Text(if (saved.size == 1) "FOTO\nSALVATA." else "${saved.size} FOTO\nSALVATE.", color = Color.White,
+                fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 42.sp)
+            val albums = s.items.filter { it.output != null }.map { it.tags.album.ifBlank { "DCD Watermark" } }.distinct()
+            if (albums.isNotEmpty()) Text("In Galleria, album ${albums.joinToString { "\"$it\"" }}. Le originali restano intatte.", color = Pista.Mute)
+        }
+        if (errors > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("$errors non salvate: ${s.items.firstOrNull { it.error != null }?.error ?: ""}", color = Pista.RedSoft,
+                modifier = Modifier.weight(1f), fontSize = 13.sp)
+            TextButton(onClick = vm::retryFailed) { Text("Riprova", color = Color.White) }
+        }
+        if (saved.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(saved.take(20), key = { _, u -> u.toString() }) { _, u -> Thumb(u, 72.dp) {} }
         }
         Spacer(Modifier.weight(1f))
         Button(
-            onClick = { vm.closeEditor(); onGallery() }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp),
+            enabled = saved.isNotEmpty() && s.pending == 0,
+            onClick = { runCatching { contactPicker.launch(WhatsAppShare.contactPickerIntent()) } },
+            modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White),
-        ) { Text("INVIA O PUBBLICA", fontWeight = FontWeight.Black, letterSpacing = 1.sp) }
+        ) { Text("INVIA SU WHATSAPP", fontWeight = FontWeight.Black, letterSpacing = 1.sp) }
         OutlinedButton(
-            onClick = { vm.closeEditor(); onMore() }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp),
+            enabled = s.pending == 0,
+            onClick = { vm.closeEditor(); onGallery() }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-        ) { Text("ALTRE FOTO", fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
-        TextButton(onClick = vm::closeEditor, modifier = Modifier.fillMaxWidth()) { Text("Fine", color = Pista.Mute) }
+        ) { Text("PUBBLICA SUL SITO O SUL DRIVE", fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { vm.editorSelect(s.items.lastIndex) }, modifier = Modifier.weight(1f)) { Text("Indietro", color = Pista.Mute) }
+            TextButton(enabled = s.pending == 0, onClick = { vm.closeEditor(); onMore() }, modifier = Modifier.weight(1f)) {
+                Text("Elabora altre", color = Color.White)
+            }
+            TextButton(enabled = s.pending == 0, onClick = vm::closeEditor, modifier = Modifier.weight(1f)) { Text("Fine", color = Pista.Mute) }
+        }
     }
 }

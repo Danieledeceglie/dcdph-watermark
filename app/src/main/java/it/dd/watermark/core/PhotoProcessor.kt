@@ -30,6 +30,7 @@ class PhotoProcessor(private val ctx: Context) {
     fun process(
         src: MediaImage, cfg: WatermarkConfig, logo: Bitmap?, jpegQuality: Int, album: String,
         edit: PhotoEdit? = null,
+        tags: PhotoTags? = null,
     ): ProcessResult {
         val readUri = originalUri(src.uri)
         val exif = readExif(readUri)
@@ -58,7 +59,7 @@ class PhotoProcessor(private val ctx: Context) {
             if (logo != null) WatermarkRenderer.draw(bitmap, logo, cfg, src.key.hashCode().toLong())
             val outMime = Naming.outputMime(src.mime)
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, Naming.outputName(src.displayName, src.mime))
+                put(MediaStore.Images.Media.DISPLAY_NAME, Naming.outputName(src.displayName, src.mime, tags?.fileHint().orEmpty()))
                 put(MediaStore.Images.Media.MIME_TYPE, outMime)
                 put(MediaStore.Images.Media.RELATIVE_PATH, Naming.relativePathFor(album))
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -71,7 +72,7 @@ class PhotoProcessor(private val ctx: Context) {
                     val fmt = if (outMime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
                     check(bitmap.compress(fmt, jpegQuality, os)) { "Codifica immagine fallita" }
                 }
-                if (outMime == "image/jpeg") writeExif(out, exif, bitmap.width, bitmap.height)
+                if (outMime == "image/jpeg") writeExif(out, exif, bitmap.width, bitmap.height, tags?.description())
                 resolver.update(out, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             } catch (t: Throwable) {
                 runCatching { resolver.delete(out, null, null) }
@@ -112,7 +113,7 @@ class PhotoProcessor(private val ctx: Context) {
         return copy
     }
 
-    private fun writeExif(out: Uri, src: Map<String, String>, w: Int, h: Int) {
+    private fun writeExif(out: Uri, src: Map<String, String>, w: Int, h: Int, description: String? = null) {
         runCatching {
             resolver.openFileDescriptor(out, "rw")!!.use { pfd ->
                 val e = ExifInterface(pfd.fileDescriptor)
@@ -121,6 +122,10 @@ class PhotoProcessor(private val ctx: Context) {
                 e.setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, w.toString())
                 e.setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, h.toString())
                 e.setAttribute(ExifInterface.TAG_SOFTWARE, Naming.SOFTWARE_TAG)
+                if (!description.isNullOrBlank()) {
+                    e.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, description)
+                    e.setAttribute(ExifInterface.TAG_USER_COMMENT, description)
+                }
                 e.saveAttributes()
             }
         }

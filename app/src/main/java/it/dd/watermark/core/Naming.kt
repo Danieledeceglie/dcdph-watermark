@@ -19,10 +19,10 @@ object Naming {
     fun outputMime(sourceMime: String?): String =
         if (sourceMime?.lowercase() == "image/png") "image/png" else "image/jpeg"
 
-    fun outputName(sourceName: String, sourceMime: String?): String {
+    fun outputName(sourceName: String, sourceMime: String?, hint: String = ""): String {
         val base = sourceName.substringBeforeLast('.', sourceName).ifBlank { "foto" }
         val ext = if (outputMime(sourceMime) == "image/png") "png" else "jpg"
-        return "$base$SUFFIX.$ext"
+        return "$base${if (hint.isBlank()) "" else "_$hint"}$SUFFIX.$ext"
     }
 
     /** Nome album valido per una cartella: niente caratteri vietati, spazi compattati, non vuoto. */

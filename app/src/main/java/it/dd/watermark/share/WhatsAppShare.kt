@@ -54,5 +54,24 @@ object WhatsAppShare {
         return send
     }
 
+    /** Più foto insieme, direttamente nella chat del numero scelto (se WhatsApp accetta "jid"). */
+    fun buildMultiIntent(ctx: Context, photos: List<Uri>, caption: String, phone: String?): Intent {
+        if (photos.size == 1) return buildIntent(ctx, photos[0], caption, phone)
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/jpeg"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(photos))
+            if (caption.isNotBlank()) putExtra(Intent.EXTRA_TEXT, caption)
+            clipData = ClipData.newRawUri("foto", photos[0]).apply { photos.drop(1).forEach { addItem(ClipData.Item(it)) } }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val pkg = installedPackage(ctx) ?: return Intent.createChooser(send, "Condividi foto")
+        send.setPackage(pkg)
+        PhoneNumbers.forWhatsApp(phone)?.let { send.putExtra("jid", "$it@s.whatsapp.net") }
+        return send
+    }
+
+    /** Intent che apre la rubrica per scegliere un numero di telefono. */
+    fun contactPickerIntent() = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+
     fun isAvailable(ctx: Context) = installedPackage(ctx) != null
 }

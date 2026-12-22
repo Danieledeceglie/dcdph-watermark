@@ -141,7 +141,7 @@ internal fun HomeTab(
     sharing?.let { uri -> ShareDialog(vm, ui, uri, ui.tags[uri.toString()]) { sharing = null } }
 
     val main = listOf(
-        HomeAction(null, "Nuove foto", "Scegli · modifica · tagga", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
+        HomeAction(null, "Elabora", "Modifica · tagga · logo", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
         HomeAction(Tab.SHARE, "Tagga e invia", "WhatsApp · sito · Drive", Icons.AutoMirrored.Rounded.Send),
         HomeAction(Tab.WATERMARK, "Logo e stile", ui.activeLogo?.removeSuffix(".png") ?: "Scegli il logo",
             Icons.Rounded.Palette, warn = ui.logo == null),
@@ -446,7 +446,7 @@ internal fun MoreTab(ui: UiState, perm: Int, onNewPhotos: () -> Unit, navigate: 
     val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
     val groups = listOf(
         "Foto" to listOf(
-            HomeAction(null, "Nuove foto", "Scegli, modifica, tagga e salva", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
+            HomeAction(null, "Elabora", "Seleziona foto, modifica, tagga e salva", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
             HomeAction(Tab.BATCH, "Elabora album interi", "Logo su tutte le foto di un album", Icons.Rounded.Collections),
             HomeAction(Tab.HISTORY, "Storico", "${ui.processedCount} foto elaborate", Icons.Rounded.History),
             HomeAction(null, "Apri la Galleria del telefono", "Album \"${ui.outputAlbum}\"", Icons.Rounded.PhotoLibrary) {
@@ -515,11 +515,21 @@ private fun ShareDialog(vm: MainViewModel, ui: UiState, uri: Uri, existing: Pair
     var busy by remember { mutableStateOf<String?>(null) }
     var siteMenu by remember { mutableStateOf(false) }
     val whatsapp = remember { WhatsAppShare.isAvailable(ctx) }
+    var sendAfterPick by remember { mutableStateOf(false) }
+    val send: (String) -> Unit = { number ->
+        scope.launch {
+            val intent = vm.tagAndShare(uri, subject, number.ifBlank { null }, customCaption ?: defaultCaption(subject))
+            runCatching { ctx.startActivity(intent) }.onFailure { vm.toast("Impossibile aprire WhatsApp") }
+            onDismiss()
+        }
+    }
     val contactPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         res.data?.data?.let { WhatsAppShare.readPickedPhone(ctx, it) }?.let { c ->
             if (subject.isBlank()) subject = c.name ?: ""
             phone = c.phone ?: ""
+            if (sendAfterPick) send(phone)
         }
+        sendAfterPick = false
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -584,19 +594,17 @@ private fun ShareDialog(vm: MainViewModel, ui: UiState, uri: Uri, existing: Pair
                 Text(
                     if (!whatsapp) "WhatsApp non trovato: si aprirà la condivisione di sistema."
                     else if (PhoneNumbers.forWhatsApp(phone) != null) "Si aprirà direttamente la chat di questo numero."
-                    else "Senza numero WhatsApp ti chiederà a chi inviarla.",
+                    else "Tocca Invia su WhatsApp: si apre la rubrica per scegliere il destinatario.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         confirmButton = {
             Button(onClick = {
-                scope.launch {
-                    val intent = vm.tagAndShare(uri, subject, phone.ifBlank { null }, customCaption ?: defaultCaption(subject))
-                    runCatching { ctx.startActivity(intent) }
-                        .onFailure { vm.toast("Impossibile aprire WhatsApp") }
-                    onDismiss()
-                }
+                if (whatsapp && PhoneNumbers.forWhatsApp(phone) == null) {
+                    sendAfterPick = true
+                    runCatching { contactPicker.launch(WhatsAppShare.contactPickerIntent()) }.onFailure { send(phone) }
+                } else send(phone)
             }) { Text(if (whatsapp) "Invia su WhatsApp" else "Condividi") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } }

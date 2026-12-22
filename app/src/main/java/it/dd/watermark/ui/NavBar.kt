@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.sp
 /** Pagine elencate in "Altro": il tasto indietro riporta lì. */
 internal val MORE_TABS = setOf(Tab.WATERMARK, Tab.AUTO, Tab.BATCH, Tab.HISTORY, Tab.HYPEROS, Tab.SETTINGS)
 
-/** Barra in basso: Home · Galleria · + Nuove foto · Sito · Altro. */
+/** Barra in basso: Home · Galleria · Elabora · Sito · Altro. */
 @Composable
 internal fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onNew: () -> Unit) {
     val section = when (tab) {
@@ -50,12 +50,16 @@ internal fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onNew: () -> Unit) {
         Row(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             NavItem("Home", Icons.Rounded.Home, section == Tab.HOME) { onTab(Tab.HOME) }
             NavItem("Galleria", Icons.Rounded.PhotoLibrary, section == Tab.SHARE) { onTab(Tab.SHARE) }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClick = onNew).padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(
-                    Modifier.size(width = 60.dp, height = 46.dp).clip(RoundedCornerShape(16.dp)).background(Pista.Red)
-                        .clickable(onClick = onNew),
+                    Modifier.size(width = 52.dp, height = 34.dp).clip(RoundedCornerShape(12.dp)).background(Pista.Red),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Add, contentDescription = "Nuove foto", tint = Color.White, modifier = Modifier.size(30.dp)) }
+                ) { Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp)) }
+                Spacer(Modifier.height(2.dp))
+                Text("Elabora", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Pista.Red)
             }
             NavItem("Sito", Icons.Rounded.Language, section == Tab.SITE) { onTab(Tab.SITE) }
             NavItem("Altro", Icons.Rounded.Menu, section == Tab.MORE) { onTab(Tab.MORE) }

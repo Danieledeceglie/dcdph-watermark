@@ -87,43 +87,41 @@ object WatermarkEngine {
         }
     }
 
-    /** Foto scelte e modificate a mano: ogni salvataggio crea una nuova copia. Restituisce le copie create. */
-    suspend fun processEdited(ctx: Context, items: List<Pair<Uri, PhotoEdit>>, withLogo: Boolean): List<Uri?> =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val prefs = Prefs(ctx)
-                val logo = if (withLogo) logo(prefs) ?: return@withLock items.map { null } else null
-                val store = ProcessedStore.get(ctx)
-                val processor = PhotoProcessor(ctx)
-                val out = ArrayList<Uri?>()
-                _state.update { it.copy(running = true, done = 0, total = items.size) }
-                try {
-                    items.forEachIndexed { index, (uri, edit) ->
-                        val img = runCatching { MediaRepository.resolve(ctx, uri) }.getOrNull()
-                        _state.update { it.copy(current = img?.displayName, done = index) }
-                        if (img == null) { out += null; return@forEachIndexed }
-                        val key = "edit:${img.key}:${System.currentTimeMillis()}:$index"
-                        store.tryClaim(key, img.displayName)
-                        val r = try {
-                            processor.process(img, prefs.config, logo, prefs.jpegQuality, prefs.outputAlbum, edit)
-                        } catch (t: Throwable) {
-                            ProcessResult.Failure(t.message ?: t.javaClass.simpleName)
-                        }
-                        when (r) {
-                            is ProcessResult.Success -> { store.markDone(key, r.output.toString(), r.note); out += r.output }
-                            is ProcessResult.Skipped -> { store.markDone(key, "", r.reason); out += null }
-                            is ProcessResult.Failure -> {
-                                store.markFailed(key, r.message); out += null
-                                _state.update { it.copy(lastMessage = "${img.displayName}: errore – ${r.message}") }
-                            }
-                        }
-                    }
-                } finally {
-                    _state.update { it.copy(running = false, current = null, done = items.size, revision = it.revision + 1) }
-                }
-                out
+    /** Una foto della sezione Elabora: modifiche, tag, album e logo scelti a mano. logoName null = senza logo. */
+    data class EditJob(val uri: Uri, val edit: PhotoEdit, val tags: PhotoTags, val album: String, val logoName: String?)
+
+    /** Salva una foto elaborata a mano (ogni salvataggio crea una nuova copia). */
+    suspend fun processEdited(ctx: Context, job: EditJob): ProcessResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val prefs = Prefs(ctx)
+            val logo = job.logoName?.let { name ->
+                val f = java.io.File(prefs.logosDir, name)
+                if (!f.exists()) return@withLock ProcessResult.Failure("logo \"$name\" non trovato")
+                BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 })
             }
+            val img = runCatching { MediaRepository.resolve(ctx, job.uri) }.getOrNull()
+                ?: return@withLock ProcessResult.Failure("foto non leggibile")
+            val store = ProcessedStore.get(ctx)
+            val key = "edit:${img.key}:${System.currentTimeMillis()}"
+            store.tryClaim(key, img.displayName)
+            _state.update { it.copy(running = true, current = img.displayName) }
+            val album = job.album.trim().ifBlank { prefs.outputAlbum }
+            val r = try {
+                PhotoProcessor(ctx).process(img, prefs.config, logo, prefs.jpegQuality, album, job.edit, job.tags)
+            } catch (t: Throwable) {
+                ProcessResult.Failure(t.message ?: t.javaClass.simpleName)
+            } finally {
+                logo?.recycle()
+            }
+            when (r) {
+                is ProcessResult.Success -> store.markDone(key, r.output.toString(), r.note)
+                is ProcessResult.Skipped -> store.markDone(key, "", r.reason)
+                is ProcessResult.Failure -> store.markFailed(key, r.message)
+            }
+            _state.update { it.copy(running = false, current = null, revision = it.revision + 1) }
+            r
         }
+    }
 
     private fun runList(ctx: Context, items: List<MediaImage>, logo: Bitmap, prefs: Prefs): Int {
         if (items.isEmpty()) return 0

@@ -59,4 +59,45 @@ class PhotoEditTest {
         val r = mine.styleFrom(style)
         assertEquals(0.2f, r.cx); assertEquals(0.8f, r.cy); assertEquals(0.3f, r.exposure); assertEquals(CropAspect.SQUARE, r.aspect)
     }
+
+    @Test fun curvaNeutraEIdentita() {
+        val l = ToneCurve.lut(PhotoEdit())
+        for (i in 0..255) assertEquals(i, l[i])
+    }
+
+    @Test fun ombreAlzanoISoloScuri() {
+        val l = ToneCurve.lut(PhotoEdit(shadows = 1f))
+        assertTrue(l[50] > 55)
+        assertEquals(255, l[255]); assertEquals(0, l[0])
+    }
+
+    @Test fun nitidezzaAumentaIlContrastoDelBordo() {
+        val w = 8; val h = 1
+        val row = IntArray(w) { if (it < 4) 0xFF505050.toInt() else 0xFFB0B0B0.toInt() }
+        val blurPx = IntArray(4) { 0xFF808080.toInt() }
+        val pass = PixelPass(PhotoEdit(sharpen = 1f), w, h)
+        pass.process(row, 0, 1, PixelPass.Blur(blurPx, 4, 1, w, h), null)
+        assertTrue((row[0] and 0xFF) < 0x50)
+        assertTrue((row[7] and 0xFF) > 0xB0)
+    }
+
+    @Test fun autoSchiarisceUnaFotoScura() {
+        val px = IntArray(1000) { val v = 20 + it % 60; (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        val e = AutoEnhance.suggest(px)
+        assertTrue(e.exposure > 0f)
+        assertTrue(e.sharpen > 0f)
+        assertEquals("AUTO", e.look)
+    }
+
+    @Test fun tagDescrizioneENomeFile() {
+        val t = PhotoTags(album = "Gare", team = "Paolo Sasso", athlete = "Marco Rossi", bib = "#188", race = "Trofeo")
+        assertEquals("Marco Rossi · #188 · Trofeo · Paolo Sasso", t.description())
+        assertEquals("188_Marco-Rossi", t.fileHint())
+        assertEquals("IMG_1_188_Marco-Rossi_DD.jpg", Naming.outputName("IMG_1.jpg", "image/jpeg", t.fileHint()))
+    }
+
+    @Test fun raddrizzaIngrandisceQuantoBasta() {
+        assertEquals(1f, EditGeometry.straightenScale(4000, 3000, 0f))
+        assertTrue(EditGeometry.straightenScale(4000, 3000, 5f) > 1.05f)
+    }
 }

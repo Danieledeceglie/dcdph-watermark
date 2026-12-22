@@ -9,7 +9,7 @@ data class LogEntry(val name: String, val ok: Boolean, val message: String?, val
 
 /** Registro delle foto già elaborate: impedisce i duplicati anche tra servizio, worker e riavvii. */
 class ProcessedStore private constructor(ctx: Context) :
-    SQLiteOpenHelper(ctx, "processed.db", null, 3) {
+    SQLiteOpenHelper(ctx, "processed.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -21,13 +21,16 @@ class ProcessedStore private constructor(ctx: Context) :
     }
 
     private fun createTags(db: SQLiteDatabase) =
-        db.execSQL("CREATE TABLE IF NOT EXISTS tags (output_uri TEXT PRIMARY KEY, subject TEXT, phone TEXT, at INTEGER, site_url TEXT, drive_at INTEGER)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS tags (output_uri TEXT PRIMARY KEY, subject TEXT, phone TEXT, at INTEGER, site_url TEXT, drive_at INTEGER, team TEXT, bib TEXT, race TEXT, album TEXT)")
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) createTags(db)
-        else if (oldVersion < 3) {
+        if (oldVersion < 2) { createTags(db); return }
+        if (oldVersion < 3) {
             db.execSQL("ALTER TABLE tags ADD COLUMN site_url TEXT")
             db.execSQL("ALTER TABLE tags ADD COLUMN drive_at INTEGER")
+        }
+        if (oldVersion < 4) {
+            for (c in listOf("team", "bib", "race", "album")) db.execSQL("ALTER TABLE tags ADD COLUMN $c TEXT")
         }
     }
 
@@ -60,6 +63,31 @@ class ProcessedStore private constructor(ctx: Context) :
         db.update("tags", ContentValues().apply {
             put("subject", subject); put("phone", phone); put("at", System.currentTimeMillis())
         }, "output_uri=?", arrayOf(outputUri))
+    }
+
+    /** Tag completi della sezione Elabora (atleta = soggetto). */
+    @Synchronized
+    fun setTags(outputUri: String, t: it.dd.watermark.core.PhotoTags, phone: String? = null) {
+        val db = writableDatabase
+        db.execSQL("INSERT OR IGNORE INTO tags (output_uri, subject, at) VALUES (?, '', ?)",
+            arrayOf<Any>(outputUri, System.currentTimeMillis()))
+        db.update("tags", ContentValues().apply {
+            put("subject", t.athlete.trim()); put("team", t.team.trim()); put("bib", t.bib.trim().removePrefix("#"))
+            put("race", t.race.trim()); put("album", t.album.trim()); put("at", System.currentTimeMillis())
+            if (phone != null) put("phone", phone)
+        }, "output_uri=?", arrayOf(outputUri))
+    }
+
+    /** output_uri -> tag completi, dal più recente. */
+    fun fullTags(): Map<String, it.dd.watermark.core.PhotoTags> {
+        val out = LinkedHashMap<String, it.dd.watermark.core.PhotoTags>()
+        readableDatabase.query("tags", arrayOf("output_uri", "subject", "team", "bib", "race", "album"), null, null, null, null, "at DESC")
+            .use { c ->
+                while (c.moveToNext()) out[c.getString(0)] = it.dd.watermark.core.PhotoTags(
+                    album = c.getString(5) ?: "", team = c.getString(2) ?: "", athlete = c.getString(1) ?: "",
+                    bib = c.getString(3) ?: "", race = c.getString(4) ?: "")
+            }
+        return out
     }
 
     /** output_uri -> (soggetto, telefono) */

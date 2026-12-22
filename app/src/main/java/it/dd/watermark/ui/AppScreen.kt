@@ -188,7 +188,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
         return
     }
     ui.editor?.let { session ->
-        EditorScreen(vm, ui, session, engine, onMore = pickPhotos, onGallery = { tab = Tab.SHARE })
+        EditorScreen(vm, ui, session, onMore = pickPhotos, onGallery = { tab = Tab.SHARE })
         return
     }
 
@@ -755,7 +755,7 @@ internal fun BatchTab(vm: MainViewModel, ui: UiState, engine: EngineState, hasMe
             Text("${engine.done + 1} di ${engine.total} · ${engine.current ?: ""}", style = MaterialTheme.typography.bodySmall)
         }
         if (ui.logo == null) Hint("Scegli prima il logo in \"Logo e stile\".")
-        Section("Scegli le foto", "Le modifichi (ritaglio, luce, dimensione), le tagghi e le salvi con il logo nell'album \"${ui.outputAlbum}\".") {
+        Section("Elabora", "Scegli le foto: per ognuna modifiche, tag e logo, poi la successiva.") {
             Button(enabled = canRun, onClick = {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }) { Text("Seleziona foto…") }

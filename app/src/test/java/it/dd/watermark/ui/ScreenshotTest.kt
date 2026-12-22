@@ -84,8 +84,9 @@ class ScreenshotTest {
             val ui by vm.ui.collectAsState()
             DDTheme(ThemeMode.DARK) { AppScreen(vm, ui.copy(onboardingDone = true)) }
         }
-        shot("30_modifica")
-        compose.onNodeWithText("LUCE").performClick(); shot("31_luce")
-        compose.onNodeWithText("AVANTI").performClick(); shot("32_tag")
+        shot("30_elabora")
+        compose.onNodeWithText("REGOLA").performClick(); shot("31_regola")
+        compose.onNodeWithText("TAG").performClick(); shot("32_tag")
+        compose.onNodeWithText("LOGO").performClick(); shot("33_logo")
     }
 }
