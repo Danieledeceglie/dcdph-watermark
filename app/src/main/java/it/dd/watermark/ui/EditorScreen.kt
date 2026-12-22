@@ -119,10 +119,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class Tool(val label: String, val icon: ImageVector) {
-    AUTO("Suggerimenti", Icons.Rounded.AutoAwesome),
+    AUTO("Auto", Icons.Rounded.AutoAwesome),
     CROP("Taglia", Icons.Rounded.Crop),
     ADJUST("Regola", Icons.Rounded.Tune),
-    SIZE("Dimensione", Icons.Rounded.PhotoSizeSelectLarge),
+    SIZE("Misura", Icons.Rounded.PhotoSizeSelectLarge),
     TAG("Tag", Icons.AutoMirrored.Rounded.Label),
     LOGO("Logo", Icons.Rounded.WaterDrop),
 }
@@ -272,11 +272,11 @@ private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().background(Pista.Navy).horizontalScroll(rememberScrollState()).padding(bottom = 6.dp)) {
+        Row(Modifier.fillMaxWidth().background(Pista.Navy).padding(bottom = 6.dp)) {
             Tool.entries.forEach { t ->
                 val on = t == tool
                 Column(
-                    Modifier.width(76.dp).clickable { tool = t; showOriginal = false }.padding(vertical = 8.dp),
+                    Modifier.weight(1f).clickable { tool = t; showOriginal = false }.padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(t.icon, null, tint = if (on) Pista.Red else Pista.Mute)
