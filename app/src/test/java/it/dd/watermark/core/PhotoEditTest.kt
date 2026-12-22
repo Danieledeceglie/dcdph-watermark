@@ -135,4 +135,10 @@ class PhotoEditTest {
         assertEquals("100 METRI  ·  12\"45", FigurinaSpec(race = "100 METRI", time = "12\"45").infoLine)
         assertEquals(54f, FigurinaGeometry.side(w), 0.01f)
     }
+
+    @Test fun formatoFigurina() {
+        val c = EditGeometry.crop(6000, 4000, PhotoEdit(aspect = CropAspect.FIGURINA))
+        assertEquals(4000, c.height)
+        assertEquals(4.9f / 6.5f, c.width.toFloat() / c.height, 0.002f)
+    }
 }

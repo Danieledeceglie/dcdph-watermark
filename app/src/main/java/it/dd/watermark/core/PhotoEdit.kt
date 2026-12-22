@@ -11,7 +11,7 @@ import kotlin.math.sin
 
 /** Proporzioni del ritaglio. ratio null = quelle della foto. */
 enum class CropAspect(val label: String, val ratio: Float?) {
-    ORIGINAL("Originale", null), SQUARE("1:1", 1f), PORTRAIT("4:5", 4f / 5f), PHOTO("3:2", 3f / 2f),
+    ORIGINAL("Originale", null), FIGURINA("Figurina 4,9×6,5", 4.9f / 6.5f), SQUARE("1:1", 1f), PORTRAIT("4:5", 4f / 5f), PHOTO("3:2", 3f / 2f),
     WIDE("16:9", 16f / 9f), STORY("9:16", 9f / 16f)
 }
 

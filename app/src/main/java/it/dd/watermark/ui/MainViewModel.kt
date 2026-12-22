@@ -447,7 +447,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val base = PhotoTags(album = if (figurine) "Figurine" else prefs.outputAlbum)
         val logo = if (figurine) null else _ui.value.activeLogo
         val cfg = _ui.value.config
-        val edit = if (figurine) PhotoEdit(aspect = it.dd.watermark.core.CropAspect.PORTRAIT) else PhotoEdit()
+        val edit = if (figurine) PhotoEdit(aspect = it.dd.watermark.core.CropAspect.FIGURINA) else PhotoEdit()
         val items = uris.distinct().map { u -> EditItem(u, edit = edit, tags = base, logo = logo, cfg = cfg, figurina = figurine) }
         _ui.update { it.copy(editor = EditorSession(items, figurine = figurine)) }
     }

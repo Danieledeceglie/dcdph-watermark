@@ -818,7 +818,8 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
             .clickable {
                 val on = !item.figurina
                 vm.updateItem {
-                    it.copy(figurina = on, club = FigurinaClub.guess(it.tags.team) ?: it.club, date = it.date.ifBlank { shotDate })
+                    it.copy(figurina = on, club = FigurinaClub.guess(it.tags.team) ?: it.club, date = it.date.ifBlank { shotDate },
+                        edit = if (on && it.edit.aspect == CropAspect.ORIGINAL) it.edit.copy(aspect = CropAspect.FIGURINA) else it.edit)
                 }
             }.padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -828,7 +829,8 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
             Text("Società in alto, atleta, gara, tempo e data in basso", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
         }
         Switch(item.figurina, { on ->
-            vm.updateItem { it.copy(figurina = on, club = FigurinaClub.guess(it.tags.team) ?: it.club, date = it.date.ifBlank { shotDate }) }
+            vm.updateItem { it.copy(figurina = on, club = FigurinaClub.guess(it.tags.team) ?: it.club, date = it.date.ifBlank { shotDate },
+                edit = if (on && it.edit.aspect == CropAspect.ORIGINAL) it.edit.copy(aspect = CropAspect.FIGURINA) else it.edit) }
         }, colors = SwitchDefaults.colors(checkedTrackColor = Color.White, checkedThumbColor = Color(item.club.color)))
     }
     if (!item.figurina) return
@@ -877,10 +879,10 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
             Text("Ricentra", color = Color.White)
         }
         Spacer(Modifier.weight(1f))
-        if (edit.aspect != CropAspect.PORTRAIT) TextButton(
-            onClick = { vm.updateEdit(edit.copy(aspect = CropAspect.PORTRAIT, zoom = 1f, cx = 0.5f, cy = 0.5f)) },
+        if (edit.aspect != CropAspect.FIGURINA) TextButton(
+            onClick = { vm.updateEdit(edit.copy(aspect = CropAspect.FIGURINA, zoom = 1f, cx = 0.5f, cy = 0.5f)) },
             contentPadding = PaddingValues(0.dp),
-        ) { Text("Formato figurina 4:5", color = Pista.RedSoft, fontWeight = FontWeight.Bold) }
+        ) { Text("Formato figurina 4,9×6,5", color = Pista.RedSoft, fontWeight = FontWeight.Bold) }
     }
     Text("Campi vuoti = non compaiono. Il tuo logo resta se lo hai scelto in Logo (puoi mettere \"Nessuno\").",
         color = Pista.Mute, fontSize = 12.sp)
