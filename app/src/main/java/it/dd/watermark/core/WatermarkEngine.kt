@@ -88,7 +88,10 @@ object WatermarkEngine {
     }
 
     /** Una foto della sezione Elabora: modifiche, tag, album e logo scelti a mano. logoName null = senza logo. */
-    data class EditJob(val uri: Uri, val edit: PhotoEdit, val tags: PhotoTags, val album: String, val logoName: String?)
+    data class EditJob(
+        val uri: Uri, val edit: PhotoEdit, val tags: PhotoTags, val album: String, val logoName: String?,
+        val cfg: WatermarkConfig? = null, val text: TextStamp? = null,
+    )
 
     /** Salva una foto elaborata a mano (ogni salvataggio crea una nuova copia). */
     suspend fun processEdited(ctx: Context, job: EditJob): ProcessResult = withContext(Dispatchers.IO) {
@@ -107,7 +110,7 @@ object WatermarkEngine {
             _state.update { it.copy(running = true, current = img.displayName) }
             val album = job.album.trim().ifBlank { prefs.outputAlbum }
             val r = try {
-                PhotoProcessor(ctx).process(img, prefs.config, logo, prefs.jpegQuality, album, job.edit, job.tags)
+                PhotoProcessor(ctx).process(img, job.cfg ?: prefs.config, logo, prefs.jpegQuality, album, job.edit, job.tags, job.text)
             } catch (t: Throwable) {
                 ProcessResult.Failure(t.message ?: t.javaClass.simpleName)
             } finally {

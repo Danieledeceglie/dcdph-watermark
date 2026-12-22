@@ -11,6 +11,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import it.dd.watermark.core.PhotoEdit
 import it.dd.watermark.core.PhotoTags
+import it.dd.watermark.core.TagLists
+import it.dd.watermark.core.TextStamp
 import it.dd.watermark.core.ProcessResult
 import it.dd.watermark.core.WatermarkConfig
 import it.dd.watermark.core.WatermarkEngine
@@ -70,6 +72,7 @@ data class UiState(
     val site: SiteSettings = SiteSettings(),
     val siteEvents: List<SiteEvent> = emptyList(),
     val editor: EditorSession? = null,
+    val tagLists: TagLists = TagLists(),
     /** Collegamento ricevuto da link, in attesa di conferma: (sito, token). */
     val pendingConnect: Pair<String, String>? = null,
     val drive: DriveSettings = DriveSettings(),
@@ -90,6 +93,8 @@ data class EditItem(
     val edit: PhotoEdit = PhotoEdit(),
     val tags: PhotoTags = PhotoTags(),
     val logo: String? = null,
+    val cfg: WatermarkConfig = WatermarkConfig(),
+    val text: TextStamp = TextStamp(),
     val tagsTouched: Boolean = false,
     val state: ItemState = ItemState.DA_FARE,
     val output: Uri? = null,
@@ -118,13 +123,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         UiState(config = prefs.config, monitoring = prefs.monitoringEnabled, sources = prefs.sourceBuckets,
             jpegQuality = prefs.jpegQuality, theme = prefs.themeMode, onboardingDone = prefs.onboardingDone, outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate,
             site = SiteSettings(prefs.siteUrl, prefs.siteToken, prefs.siteMaxSide),
-            drive = DriveSettings(prefs.driveUrl, prefs.driveUser, prefs.drivePass, prefs.driveFolder))
+            drive = DriveSettings(prefs.driveUrl, prefs.driveUser, prefs.drivePass, prefs.driveFolder),
+            tagLists = prefs.tagLists)
     )
     val ui: StateFlow<UiState> = _ui.asStateFlow()
     private var hasMediaPermission = false
 
     init {
         viewModelScope.launch { loadLogo() }
+        // Prima volta: riempie gli elenchi dei tag con quelli già usati nelle foto.
+        if (prefs.tagLists == TagLists()) viewModelScope.launch {
+            val learned = withContext(Dispatchers.IO) {
+                runCatching { store.fullTags().values.fold(TagLists()) { l, t -> l.learn(t) } }.getOrDefault(TagLists())
+            }
+            if (learned != TagLists()) updateTagLists { learned }
+        }
         viewModelScope.launch {
             WatermarkEngine.state.distinctUntilChangedBy { it.revision }.collect { refreshStats() }
         }
@@ -422,7 +435,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (uris.isEmpty()) return
         val base = PhotoTags(album = prefs.outputAlbum)
         val logo = _ui.value.activeLogo
-        _ui.update { it.copy(editor = EditorSession(uris.distinct().map { u -> EditItem(u, tags = base, logo = logo) })) }
+        val cfg = _ui.value.config
+        _ui.update { it.copy(editor = EditorSession(uris.distinct().map { u -> EditItem(u, tags = base, logo = logo, cfg = cfg) })) }
     }
 
     fun closeEditor() = _ui.update { it.copy(editor = null) }
@@ -468,7 +482,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val next = cur.items[i + 1]
                 val carried = if (next.tagsTouched) next else next.copy(
                     tags = next.tags.copy(album = item.tags.album, team = item.tags.team, race = item.tags.race),
-                    logo = item.logo,
+                    logo = item.logo, cfg = item.cfg, text = item.text,
                 )
                 cur.copy(index = i + 1, items = cur.items.mapIndexed { j, it -> if (j == i + 1) carried else it })
             }
@@ -478,7 +492,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveItem(i: Int, item: EditItem) {
         editItem(i) { it.copy(state = ItemState.IN_SALVATAGGIO, error = null) }
         viewModelScope.launch {
-            val job = WatermarkEngine.EditJob(item.uri, item.edit, item.tags, item.tags.album, item.logo)
+            val job = WatermarkEngine.EditJob(item.uri, item.edit, item.tags, item.tags.album, item.logo, item.cfg, item.text)
+            updateTagLists { it.learn(item.tags) }
             when (val r = WatermarkEngine.processEdited(ctx, job)) {
                 is ProcessResult.Success -> {
                     withContext(Dispatchers.IO) { store.setTags(r.output.toString(), item.tags) }
@@ -491,16 +506,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Logo e testo della foto corrente (dimensione, posizione, trasparenza…). */
+    fun setItemCfg(cfg: WatermarkConfig) = editor { s ->
+        s.copy(items = s.items.mapIndexed { i, it -> if (i == s.index) it.copy(cfg = cfg) else it })
+    }
+
+    fun setItemText(t: TextStamp) = editor { s ->
+        s.copy(items = s.items.mapIndexed { i, it -> if (i == s.index) it.copy(text = t) else it })
+    }
+
+    /** Usa logo e impostazioni della foto corrente per tutte le altre non ancora salvate. */
+    fun applyLogoToAll() = editor { s ->
+        val c = s.current
+        s.copy(items = s.items.map { if (it.state == ItemState.DA_FARE) it.copy(logo = c.logo, cfg = c.cfg, text = c.text) else it })
+    }
+
+    fun updateTagLists(f: (TagLists) -> TagLists) {
+        val l = f(_ui.value.tagLists)
+        prefs.tagLists = l
+        _ui.update { it.copy(tagLists = l) }
+    }
+
     /** Riprova le foto non salvate. */
     fun retryFailed() {
         _ui.value.editor?.items?.forEachIndexed { i, it -> if (it.state == ItemState.ERRORE) saveItem(i, it) }
     }
 
-    /** Valori già usati, per i suggerimenti dei campi tag. */
-    fun tagSuggestions(): Map<String, List<String>> {
-        val all = runCatching { store.fullTags().values.toList() }.getOrDefault(emptyList())
-        fun top(f: (PhotoTags) -> String) = all.map(f).map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
-        return mapOf("album" to (listOf(prefs.outputAlbum) + top { it.album }).distinct(), "team" to top { it.team },
-            "athlete" to top { it.athlete }, "bib" to top { it.bib }, "race" to top { it.race })
-    }
 }

@@ -49,8 +49,8 @@ data class PhotoEdit(
 ) {
     val turns get() = ((quarterTurns % 4) + 4) % 4
     val hasTone get() = exposure != 0f || contrast != 0f || highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f
-    val hasColor get() = hasTone || saturation != 0f || warmth != 0f || tint != 0f
-    val hasPixelWork get() = hasColor || sharpen != 0f || clarity != 0f || vignette != 0f
+    val hasColor get() = saturation != 0f || warmth != 0f || tint != 0f || contrast != 0f
+    val hasPixelWork get() = hasTone || hasColor || sharpen != 0f || clarity != 0f || vignette != 0f
     val hasGeometry get() = turns != 0 || flip || straighten != 0f || aspect != CropAspect.ORIGINAL || zoom != 1f
     val isIdentity get() = !hasGeometry && !hasPixelWork && maxSide == 0
 
@@ -106,11 +106,10 @@ object EditGeometry {
     }
 }
 
-/** Matrice colore 4x5 (formato android.graphics.ColorMatrix): esposizione, temperatura, tinta, saturazione. */
+/** Matrice colore 4x5 (formato android.graphics.ColorMatrix): temperatura, tinta, saturazione, contrasto. */
 object ColorAdjust {
     fun matrix(e: PhotoEdit): FloatArray {
         var m = identity()
-        if (e.exposure != 0f) { val k = 2f.pow(e.exposure); m = concat(scale(k, k, k), m) }
         if (e.warmth != 0f) m = concat(scale(1f + 0.12f * e.warmth, 1f, 1f - 0.12f * e.warmth), m)
         if (e.tint != 0f) m = concat(scale(1f + 0.05f * e.tint, 1f - 0.08f * e.tint, 1f + 0.05f * e.tint), m)
         if (e.saturation != 0f) m = concat(saturation(1f + e.saturation), m)
@@ -156,6 +155,11 @@ object ToneCurve {
         val ceil = 1f - (-e.whites).coerceAtLeast(0f) * 0.12f // bianchi -: bianchi smorzati
         return IntArray(256) { i ->
             var x = ((i / 255f - bpIn) / (wpIn - bpIn)).coerceIn(0f, 1f)
+            // Luminosità "morbida": schiarisce i mezzitoni senza bruciare i bianchi (1 resta 1).
+            if (e.exposure != 0f) {
+                val k = 2f.pow(e.exposure * 1.2f)
+                x = x * k / (1f + (k - 1f) * x)
+            }
             x = floor + x * (ceil - floor)
             val sh = (1f - x).pow(2) * x * 4f   // pesa sotto metà scala
             val hl = x.pow(2) * (1f - x) * 4f   // pesa sopra metà scala
@@ -199,23 +203,29 @@ object AutoEnhance {
         val lo = pct(0.005f); val hi = pct(0.995f); val mid = pct(0.5f)
         val mr = sr / n; val mg = sg / n; val mb = sb / n
         val sat = satSum / n
-        // Punto bianco/nero: allarga la gamma se la foto è "spenta".
-        val whites = ((250 - hi) / 60f).coerceIn(0f, 0.8f)
-        val blacks = (-(lo - 5) / 50f).coerceIn(-0.8f, 0f)
-        // Esposizione: porta i mezzitoni verso 118.
-        val exposure = (ln2(118f / mid.coerceAtLeast(12)) * 0.6f).coerceIn(-0.5f, 0.6f)
-        // Ombre aperte se c'è molto scuro, luci recuperate se c'è molto chiaro.
-        val darkShare = hist.take(50).sum() / n.toFloat()
-        val brightShare = hist.drop(225).sum() / n.toFloat()
-        val shadows = (darkShare * 1.6f).coerceIn(0f, 0.6f)
-        val highlights = (-brightShare * 2f).coerceIn(-0.6f, 0f)
-        // Bilanciamento del bianco (gray world, moderato).
-        val warmth = (((mb - mr) / 255.0) * 2.0).toFloat().coerceIn(-0.4f, 0.4f)
-        val tint = (((mg - (mr + mb) / 2) / 255.0) * 2.0).toFloat().coerceIn(-0.3f, 0.3f)
-        val saturation = if (sat < 0.12) 0.25f else if (sat < 0.25) 0.12f else 0f
+        val darkShare = hist.take(40).sum() / n.toFloat()
+        val brightShare = hist.drop(235).sum() / n.toFloat()
+        // Prudente: mai schiarire una foto che ha già bianchi pieni (evita di "bruciarla").
+        val headroom = (245 - hi).coerceAtLeast(0)
+        val whites = if (hi < 230) (headroom / 120f).coerceIn(0f, 0.35f) else 0f
+        val blacks = if (lo > 18) (-(lo - 10) / 80f).coerceIn(-0.35f, 0f) else 0f
+        // Luminosità: solo se i mezzitoni sono davvero scuri o chiari, e poco.
+        var exposure = when {
+            mid < 90 -> (ln2(110f / mid.coerceAtLeast(20)) * 0.45f).coerceIn(0f, 0.35f)
+            mid > 170 -> (ln2(150f / mid) * 0.45f).coerceIn(-0.25f, 0f)
+            else -> 0f
+        }
+        if (brightShare > 0.04f) exposure = exposure.coerceAtMost(0f)
+        // Recupera le luci se c'è molto chiaro, apre un po' le ombre se c'è molto scuro.
+        val highlights = (-brightShare * 3f).coerceIn(-0.45f, 0f)
+        val shadows = (darkShare * 1.2f).coerceIn(0f, 0.35f)
+        // Bilanciamento del bianco leggero (gray world).
+        val warmth = (((mb - mr) / 255.0) * 1.2).toFloat().coerceIn(-0.2f, 0.2f)
+        val tint = (((mg - (mr + mb) / 2) / 255.0) * 1.2).toFloat().coerceIn(-0.15f, 0.15f)
+        val saturation = if (sat < 0.12) 0.15f else if (sat < 0.25) 0.08f else 0f
         return base.resetLight().copy(
             exposure = exposure, whites = whites, blacks = blacks, shadows = shadows, highlights = highlights,
-            warmth = warmth, tint = tint, saturation = saturation, contrast = 0.08f, clarity = 0.2f, sharpen = 0.3f,
+            warmth = warmth, tint = tint, saturation = saturation, contrast = 0.04f, clarity = 0.12f, sharpen = 0.25f,
             look = "AUTO",
         )
     }

@@ -67,6 +67,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_scan", 0L)
         set(v) = sp.edit().putLong("last_scan", v).apply()
 
+    /** Elenchi per i menu a tendina dei tag (società, album, atleti, gare). */
+    var tagLists: it.dd.watermark.core.TagLists
+        get() = it.dd.watermark.core.TagLists.decode(sp.getString("tag_lists", null))
+        set(v) = sp.edit().putString("tag_lists", v.encode()).apply()
+
     /** Album (cartella in DCIM) in cui salvare le copie con il logo. */
     var outputAlbum: String
         get() = Naming.sanitizeAlbum(sp.getString("output_album", null))

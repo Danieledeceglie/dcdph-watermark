@@ -46,11 +46,34 @@ class PhotoEditTest {
         assertTrue(PhotoEdit().isIdentity)
     }
 
-    @Test fun esposizioneSchiarisceEDesaturazioneRendeGrigio() {
-        val light = ColorAdjust.apply(ColorAdjust.matrix(PhotoEdit(exposure = 1f)), 50f, 50f, 50f)
-        assertEquals(100f, light[0], 0.5f)
+    @Test fun luminositaSchiarisceSenzaBruciare() {
+        val l = ToneCurve.lut(PhotoEdit(exposure = 1f))
+        assertTrue(l[60] > 90)
+        assertTrue(l[230] < 255)      // i chiari non vanno a bianco pieno
+        assertEquals(255, l[255])
         val grey = ColorAdjust.apply(ColorAdjust.matrix(PhotoEdit(saturation = -1f)), 200f, 40f, 40f)
         assertEquals(grey[0], grey[1], 0.5f); assertEquals(grey[1], grey[2], 0.5f)
+    }
+
+    @Test fun autoNonBruciaUnaFotoGiaLuminosa() {
+        val px = IntArray(1000) { val v = 120 + it % 136; (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        val e = AutoEnhance.suggest(px)
+        assertTrue(e.exposure <= 0f)
+        assertEquals(0f, e.whites)
+        val l = ToneCurve.lut(e)
+        assertTrue(l[240] <= 245)
+    }
+
+    @Test fun elenchiTag() {
+        var l = TagLists().withTeam("Paolo Sasso").withTeam("paolo sasso").withAlbum("Gare 2026")
+            .withAthlete(Athlete("Marco Rossi", "#188", "Paolo Sasso"))
+        assertEquals(1, l.teams.size)
+        assertEquals("188", l.athleteByBib("188")?.bib)
+        assertEquals("Marco Rossi", l.athleteByBib("#188")?.name)
+        l = l.learn(PhotoTags(album = "Gare 2026", team = "DAI", athlete = "Luca Bianchi", bib = "7", race = "Trofeo"))
+        assertEquals(listOf("DAI", "Paolo Sasso"), l.teams)
+        assertEquals(l, TagLists.decode(l.encode()))
+        assertTrue(l.withoutAthlete("Marco Rossi").athletes.none { it.name == "Marco Rossi" })
     }
 
     @Test fun applicaATutteTieneIlCentroDiOgniFoto() {

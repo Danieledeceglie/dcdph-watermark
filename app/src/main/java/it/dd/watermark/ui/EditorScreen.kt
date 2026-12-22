@@ -57,6 +57,12 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -80,7 +86,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -109,6 +114,12 @@ import it.dd.watermark.core.PhotoEdit
 import it.dd.watermark.core.PhotoTags
 import it.dd.watermark.core.WatermarkConfig
 import it.dd.watermark.core.WatermarkRenderer
+import it.dd.watermark.core.TextStamp
+import it.dd.watermark.core.TextStampRenderer
+import it.dd.watermark.core.Athlete
+import it.dd.watermark.core.Anchor
+import it.dd.watermark.core.LogoColor
+import it.dd.watermark.core.Placement
 import it.dd.watermark.share.WhatsAppShare
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -227,7 +238,7 @@ private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
                 b == null -> CircularProgressIndicator(color = Pista.Red)
                 showOriginal -> Image(b.asImageBitmap(), contentDescription = "Originale", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize())
-                else -> PreviewCanvas(b, edit, cropMode = tool == Tool.CROP, logo = logoThumb, cfg = ui.config, onEdit = vm::updateEdit)
+                else -> PreviewCanvas(b, edit, cropMode = tool == Tool.CROP, logo = logoThumb, cfg = item.cfg, text = item.text, onEdit = vm::updateEdit)
             }
             Text(
                 if (showOriginal) "ORIGINALE · tocca per tornare" else "Tocca la foto per vedere l'originale",
@@ -263,8 +274,8 @@ private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
                 Tool.CROP -> CropPanel(edit, vm::updateEdit)
                 Tool.ADJUST -> AdjustPanel(edit, vm::updateEdit)
                 Tool.SIZE -> SizePanel(edit, orig, vm::updateEdit)
-                Tool.TAG -> TagPanel(vm, item.tags)
-                Tool.LOGO -> LogoPanel(ui, item.logo, vm::setItemLogo)
+                Tool.TAG -> TagPanel(vm, ui, item.tags)
+                Tool.LOGO -> LogoPanel(vm, ui, item, s.items.size > 1)
             }
             if (s.items.size > 1 && (tool == Tool.AUTO || tool == Tool.ADJUST)) {
                 TextButton(onClick = vm::applyLookToAll, contentPadding = PaddingValues(0.dp)) {
@@ -311,15 +322,17 @@ private fun PreviewCanvas(
     cropMode: Boolean,
     logo: ImageBitmap?,
     cfg: WatermarkConfig,
+    text: TextStamp,
     onEdit: (PhotoEdit) -> Unit,
 ) {
     var shown by remember { mutableStateOf<ImageBitmap?>(null) }
     val renderKey = if (cropMode) edit.copy(cx = 0.5f, cy = 0.5f, zoom = 1f, aspect = CropAspect.ORIGINAL, maxSide = 0) else edit.copy(maxSide = 0)
-    LaunchedEffect(base, renderKey, cropMode, logo, cfg) {
+    LaunchedEffect(base, renderKey, cropMode, logo, cfg, text) {
         delay(40)
         shown = withContext(Dispatchers.Default) {
             val r = EditRenderer.render(base, renderKey, crop = !cropMode, maxSideOverride = 0)
             if (!cropMode && logo != null) WatermarkRenderer.draw(r, logo.asAndroidBitmap(), cfg, 7L)
+            if (!cropMode) TextStampRenderer.draw(r, text)
             r.asImageBitmap()
         }
     }
@@ -486,67 +499,239 @@ private fun SizePanel(e: PhotoEdit, orig: IntSize, onEdit: (PhotoEdit) -> Unit) 
     Text("Lato lungo massimo, vale per tutte le foto. $outText", color = Pista.Mute, fontSize = 12.sp)
 }
 
+// ------------------------------------------------------------------ Tag con menu a tendina
+
 @Composable
-private fun TagPanel(vm: MainViewModel, t: PhotoTags) {
-    var sugg by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
-    var focus by remember { mutableStateOf("athlete") }
-    LaunchedEffect(Unit) { sugg = withContext(Dispatchers.IO) { vm.tagSuggestions() } }
-    val fields = listOf(
-        Triple("album", "Album", t.album), Triple("team", "Società", t.team), Triple("athlete", "Atleta", t.athlete),
-        Triple("bib", "Pettorale", t.bib), Triple("race", "Gara", t.race),
-    )
-    fun set(key: String, v: String) = vm.updateTags(
-        when (key) {
-            "album" -> t.copy(album = v)
-            "team" -> t.copy(team = v)
-            "athlete" -> t.copy(athlete = v)
-            "bib" -> t.copy(bib = v)
-            else -> t.copy(race = v)
-        }
-    )
-    fields.chunked(2).forEach { pair ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            pair.forEach { (key, label, value) ->
-                OutlinedTextField(
-                    value, { set(key, it) }, label = { Text(label) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (key == "bib") KeyboardType.Number else KeyboardType.Text,
-                        capitalization = KeyboardCapitalization.Words),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Pista.Red,
-                        unfocusedBorderColor = Pista.Card, focusedLabelColor = Pista.Red, unfocusedLabelColor = Pista.Mute, cursorColor = Pista.Red),
-                    modifier = Modifier.weight(1f).onFocusChanged { if (it.isFocused) focus = key },
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Pista.Red,
+    unfocusedBorderColor = Pista.Card, focusedLabelColor = Pista.Red, unfocusedLabelColor = Pista.Mute, cursorColor = Pista.Red,
+    focusedTrailingIconColor = Color.White, unfocusedTrailingIconColor = Pista.Mute,
+)
+
+/** Voce di un menu a tendina: testo mostrato, valore, eliminabile dall'elenco. */
+private data class Option(val label: String, val value: String, val removable: Boolean = true)
+
+/**
+ * Campo con menu a tendina: mostra l'elenco (filtrato mentre scrivi), permette di aggiungere
+ * la voce scritta all'elenco e di toglierne una con la ×.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DropdownField(
+    label: String,
+    value: String,
+    options: List<Option>,
+    onValue: (String) -> Unit,
+    onPick: (Option) -> Unit = { onValue(it.value) },
+    onAdd: ((String) -> Unit)?,
+    onRemove: ((Option) -> Unit)?,
+    modifier: Modifier = Modifier,
+    keyboard: KeyboardType = KeyboardType.Text,
+) {
+    var open by remember { mutableStateOf(false) }
+    val q = value.trim()
+    val shown = options.filter { q.isEmpty() || it.label.contains(q, true) }.take(30)
+    val canAdd = onAdd != null && q.isNotEmpty() && options.none { it.value.equals(q, true) }
+    ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = modifier) {
+        OutlinedTextField(
+            value, { onValue(it); open = true }, label = { Text(label) }, singleLine = true,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = open) },
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard, capitalization = KeyboardCapitalization.Words),
+            colors = fieldColors(),
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryEditable),
+        )
+        if (shown.isNotEmpty() || canAdd) ExposedDropdownMenu(
+            expanded = open, onDismissRequest = { open = false },
+            modifier = Modifier.heightIn(max = 280.dp), containerColor = Pista.CardHigh,
+        ) {
+            if (canAdd) DropdownMenuItem(
+                text = { Text("+ Aggiungi «$q» all'elenco", color = Pista.RedSoft, fontWeight = FontWeight.Bold) },
+                onClick = { onAdd?.invoke(q); open = false },
+            )
+            shown.forEach { o ->
+                DropdownMenuItem(
+                    text = { Text(o.label, color = Color.White) },
+                    onClick = { onPick(o); open = false },
+                    trailingIcon = if (onRemove != null && o.removable) ({
+                        IconButton(onClick = { onRemove(o) }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Togli dall'elenco", tint = Pista.Mute, modifier = Modifier.size(16.dp))
+                        }
+                    }) else null,
                 )
             }
         }
     }
-    val list = sugg[focus].orEmpty()
-    if (list.isNotEmpty()) ChipsRow {
-        list.forEach { v -> PistaChip(v, fields.first { it.first == focus }.third == v) { set(focus, v) } }
-    }
-    Text("Album, società e gara restano uguali per la foto successiva.", color = Pista.Mute, fontSize = 12.sp)
 }
 
 @Composable
-private fun LogoPanel(ui: UiState, selected: String?, onSelect: (String?) -> Unit) {
+private fun TagPanel(vm: MainViewModel, ui: UiState, t: PhotoTags) {
+    val lists = ui.tagLists
+    val phoneAlbums = ui.albums.map { it.album.name }
+    val albumOptions = (lists.albums.map { Option(it, it) } +
+        (listOf(ui.outputAlbum) + phoneAlbums).filter { a -> lists.albums.none { it.equals(a, true) } }.distinct().map { Option(it, it, removable = false) })
+    DropdownField("Album", t.album, albumOptions, onValue = { vm.updateTags(t.copy(album = it)) },
+        onAdd = { v -> vm.updateTagLists { it.withAlbum(v) }; vm.updateTags(t.copy(album = v)) },
+        onRemove = { o -> vm.updateTagLists { it.withoutAlbum(o.value) } })
+    DropdownField("Società", t.team, lists.teams.map { Option(it, it) }, onValue = { vm.updateTags(t.copy(team = it)) },
+        onAdd = { v -> vm.updateTagLists { it.withTeam(v) }; vm.updateTags(t.copy(team = v)) },
+        onRemove = { o -> vm.updateTagLists { it.withoutTeam(o.value) } })
+    // Atleti della società scelta per primi.
+    val athletes = lists.athletes.sortedBy { if (t.team.isNotBlank() && it.team.equals(t.team, true)) 0 else 1 }
+    DropdownField("Atleta", t.athlete, athletes.map { Option(it.label, it.name) },
+        onValue = { vm.updateTags(t.copy(athlete = it)) },
+        onPick = { o ->
+            val a = lists.athletes.firstOrNull { it.name == o.value }
+            vm.updateTags(t.copy(athlete = o.value, bib = a?.bib?.ifBlank { t.bib } ?: t.bib, team = a?.team?.ifBlank { t.team } ?: t.team))
+        },
+        onAdd = { v -> vm.updateTagLists { it.withAthlete(Athlete(v, t.bib, t.team)) }; vm.updateTags(t.copy(athlete = v)) },
+        onRemove = { o -> vm.updateTagLists { it.withoutAthlete(o.value) } })
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            t.bib, { b ->
+                // Se il pettorale è di un atleta in elenco, compila nome e società.
+                val a = lists.athleteByBib(b)
+                vm.updateTags(if (a != null && t.athlete.isBlank()) t.copy(bib = b, athlete = a.name, team = t.team.ifBlank { a.team }) else t.copy(bib = b))
+            },
+            label = { Text("Pettorale") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors(),
+            modifier = Modifier.weight(0.4f),
+        )
+        DropdownField("Gara", t.race, lists.races.map { Option(it, it) }, onValue = { vm.updateTags(t.copy(race = it)) },
+            onAdd = { v -> vm.updateTagLists { it.withRace(v) }; vm.updateTags(t.copy(race = v)) },
+            onRemove = { o -> vm.updateTagLists { it.withoutRace(o.value) } },
+            modifier = Modifier.weight(0.6f))
+    }
+    Text("Tocca la freccia per l'elenco. Scegliendo un atleta si compilano pettorale e società. Album, società e gara restano per la foto successiva.",
+        color = Pista.Mute, fontSize = 12.sp)
+}
+
+// ------------------------------------------------------------------ Logo e testo
+
+@Composable
+private fun LogoPanel(vm: MainViewModel, ui: UiState, item: EditItem, many: Boolean) {
+    val cfg = item.cfg
+    var importing by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) { importing = true; vm.importLogo(uri) }
+    }
+    LaunchedEffect(ui.activeLogo) { if (importing) { vm.setItemLogo(ui.activeLogo); importing = false } }
+
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        LogoTile("Nessuno", selected == null, onClick = { onSelect(null) }) {
-            Icon(Icons.Rounded.Block, null, tint = Pista.Mute, modifier = Modifier.size(32.dp))
+        LogoTile("Nessuno", item.logo == null, onClick = { vm.setItemLogo(null) }) {
+            Icon(Icons.Rounded.Block, null, tint = Pista.Mute, modifier = Modifier.size(30.dp))
         }
         ui.logos.forEach { l ->
-            LogoTile(l.name.removeSuffix(".png"), selected == l.name, onClick = { onSelect(l.name) }) {
+            LogoTile(l.name.removeSuffix(".png"), item.logo == l.name, onClick = { vm.setItemLogo(l.name) }) {
                 Image(l.thumb, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
             }
         }
+        LogoTile("Aggiungi", false, onClick = { picker.launch("image/png") }) {
+            Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(32.dp))
+        }
     }
-    Text("Posizione, dimensione e trasparenza si regolano in Altro → Logo e stile.", color = Pista.Mute, fontSize = 12.sp)
+    if (item.logo != null) {
+        val pattern = cfg.placement == Placement.PATTERN
+        ChipsRow {
+            PistaChip("Singolo", !pattern) { vm.setItemCfg(cfg.copy(placement = Placement.SINGLE)) }
+            PistaChip("Ripetuto su tutta la foto", pattern) { vm.setItemCfg(cfg.copy(placement = Placement.PATTERN)) }
+        }
+        val size = if (pattern) cfg.patternSizePercent else cfg.sizePercent
+        fun setSize(v: Float) {
+            val c = v.coerceIn(WatermarkConfig.MIN_SIZE, if (pattern) 40f else WatermarkConfig.MAX_SIZE)
+            vm.setItemCfg(if (pattern) cfg.copy(patternSizePercent = c) else cfg.copy(sizePercent = c))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Grandezza", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(84.dp))
+            RoundButton("−") { setSize(size - 2f) }
+            Slider(
+                value = size, onValueChange = ::setSize,
+                valueRange = WatermarkConfig.MIN_SIZE..(if (pattern) 40f else WatermarkConfig.MAX_SIZE),
+                modifier = Modifier.weight(1f).height(36.dp),
+                colors = SliderDefaults.colors(thumbColor = Pista.Red, activeTrackColor = Pista.Red, inactiveTrackColor = Pista.Card),
+            )
+            RoundButton("+") { setSize(size + 2f) }
+        }
+        ValueSlider("Opacità", cfg.opacity, min = 0.1f, suffix = { "${(it * 100).roundToInt()}%" }) { vm.setItemCfg(cfg.copy(opacity = it.coerceAtLeast(0.1f))) }
+        if (!pattern) AnchorGrid("Posizione", cfg.anchor) { vm.setItemCfg(cfg.copy(anchor = it)) }
+        ChipsRow { LogoColor.entries.forEach { c -> PistaChip(c.label, cfg.color == c) { vm.setItemCfg(cfg.copy(color = c)) } } }
+    }
+
+    // Testo sulla foto
+    val t = item.text
+    Text("TESTO SULLA FOTO", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp,
+        modifier = Modifier.padding(top = 6.dp))
+    OutlinedTextField(
+        t.text, { vm.setItemText(t.copy(text = it)) }, singleLine = true, colors = fieldColors(),
+        placeholder = { Text("es. © Daniele de Ceglie") }, label = { Text("Testo") }, modifier = Modifier.fillMaxWidth(),
+        trailingIcon = { if (t.text.isNotEmpty()) IconButton(onClick = { vm.setItemText(t.copy(text = "")) }) { Icon(Icons.Rounded.Close, "Cancella") } },
+    )
+    val athlete = item.tags.athlete.trim()
+    if (athlete.isNotEmpty() || item.tags.race.isNotBlank()) ChipsRow {
+        if (athlete.isNotEmpty()) PistaChip("Usa: $athlete", false) { vm.setItemText(t.copy(text = athlete)) }
+        val race = item.tags.race.trim()
+        if (race.isNotEmpty()) PistaChip("Usa: $race", false) { vm.setItemText(t.copy(text = race)) }
+        PistaChip("© Daniele de Ceglie", false) { vm.setItemText(t.copy(text = "© Daniele de Ceglie")) }
+    }
+    if (!t.isEmpty) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Grandezza", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(84.dp))
+            RoundButton("−") { vm.setItemText(t.copy(sizePercent = (t.sizePercent - 0.5f).coerceAtLeast(1.5f))) }
+            Slider(
+                value = t.sizePercent, onValueChange = { vm.setItemText(t.copy(sizePercent = it)) }, valueRange = 1.5f..12f,
+                modifier = Modifier.weight(1f).height(36.dp),
+                colors = SliderDefaults.colors(thumbColor = Pista.Red, activeTrackColor = Pista.Red, inactiveTrackColor = Pista.Card),
+            )
+            RoundButton("+") { vm.setItemText(t.copy(sizePercent = (t.sizePercent + 0.5f).coerceAtMost(12f))) }
+        }
+        AnchorGrid("Posizione testo", t.anchor) { vm.setItemText(t.copy(anchor = it)) }
+        ChipsRow { listOf(LogoColor.AUTO, LogoColor.LIGHT, LogoColor.DARK).forEach { c -> PistaChip(c.label, t.color == c) { vm.setItemText(t.copy(color = c)) } } }
+    }
+    Row {
+        if (many) TextButton(onClick = vm::applyLogoToAll, contentPadding = PaddingValues(0.dp), modifier = Modifier.weight(1f)) {
+            Text("Applica a tutte le foto", color = Pista.RedSoft, fontWeight = FontWeight.Bold)
+        }
+        TextButton(onClick = { vm.updateConfig(cfg); vm.toast("Impostazioni del logo salvate come predefinite") }, contentPadding = PaddingValues(0.dp)) {
+            Text("Salva come predefinito", color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun RoundButton(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(CircleShape).background(Pista.Card).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp) }
+}
+
+/** Griglia 3×3 per scegliere la posizione. */
+@Composable
+private fun AnchorGrid(label: String, selected: Anchor, onSelect: (Anchor) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(120.dp))
+        Column(
+            Modifier.clip(RoundedCornerShape(10.dp)).background(Pista.Card).padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Anchor.entries.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.forEach { a ->
+                        Box(
+                            Modifier.size(width = 34.dp, height = 24.dp).clip(RoundedCornerShape(6.dp))
+                                .background(if (a == selected) Pista.Red else Pista.Navy).clickable { onSelect(a) }
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun LogoTile(label: String, selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(96.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(84.dp)) {
         Box(
-            Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)).background(Pista.Card)
+            Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)).background(Pista.Card)
                 .border(BorderStroke(if (selected) 3.dp else 0.dp, Pista.Red), RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
@@ -554,6 +739,7 @@ private fun LogoTile(label: String, selected: Boolean, onClick: () -> Unit, cont
         Text(label, color = if (selected) Color.White else Pista.Mute, fontSize = 11.sp, maxLines = 1, fontWeight = FontWeight.Bold)
     }
 }
+
 
 // ------------------------------------------------------------------ Fine
 

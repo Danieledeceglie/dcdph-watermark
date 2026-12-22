@@ -31,6 +31,7 @@ class PhotoProcessor(private val ctx: Context) {
         src: MediaImage, cfg: WatermarkConfig, logo: Bitmap?, jpegQuality: Int, album: String,
         edit: PhotoEdit? = null,
         tags: PhotoTags? = null,
+        text: TextStamp? = null,
     ): ProcessResult {
         val readUri = originalUri(src.uri)
         val exif = readExif(readUri)
@@ -57,6 +58,7 @@ class PhotoProcessor(private val ctx: Context) {
                 bitmap = edited
             }
             if (logo != null) WatermarkRenderer.draw(bitmap, logo, cfg, src.key.hashCode().toLong())
+            if (text != null && !text.isEmpty) TextStampRenderer.draw(bitmap, text)
             val outMime = Naming.outputMime(src.mime)
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, Naming.outputName(src.displayName, src.mime, tags?.fileHint().orEmpty()))
