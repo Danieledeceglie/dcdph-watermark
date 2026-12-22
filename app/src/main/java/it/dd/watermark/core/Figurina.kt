@@ -15,12 +15,39 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Figurina "Polisportiva Paolo Sasso": onde rosse sopra e sotto, bordi laterali, nome in alto, stemma e scritta in basso. */
+/** Società per cui si fanno le figurine: colore, logo e scritte. */
+enum class FigurinaClub(val label: String, val title: String, val subtitle: String, val color: Int, val logoAsset: String) {
+    PAOLO_SASSO("Paolo Sasso", "POLISPORTIVA PAOLO SASSO", "\"Cresciamo nello Sport\"", 0xFFC41626.toInt(), "figurine/paolo_sasso.png"),
+    EXPRIVIA("Exprivia DAI Optical", "A.A. EXPRIVIA DAI OPTICAL", "Molfetta", 0xFF125EAA.toInt(), "figurine/exprivia.png");
+
+    companion object {
+        /** Sceglie la società dal tag Società, se la riconosce. */
+        fun guess(team: String): FigurinaClub? {
+            val t = team.lowercase()
+            return when {
+                "exprivia" in t || "dai optical" in t || t.trim() == "dai" -> EXPRIVIA
+                "sasso" in t -> PAOLO_SASSO
+                else -> null
+            }
+        }
+    }
+}
+
+/**
+ * Figurina: onde colorate sopra e sotto e bordi laterali spessi.
+ * In alto a sinistra stemma e nome della società; in basso a destra nome dell'atleta e gara · tempo · data.
+ */
 data class FigurinaSpec(
     val enabled: Boolean = false,
+    val club: FigurinaClub = FigurinaClub.PAOLO_SASSO,
     val name: String = "",
-    val slogan: Boolean = true,
-)
+    val race: String = "",
+    val time: String = "",
+    val date: String = "",
+    val subtitle: Boolean = true,
+) {
+    val infoLine get() = listOf(race, time, date).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("  ·  ")
+}
 
 /** Geometria delle onde, senza dipendenze Android (testabile). */
 object FigurinaGeometry {
@@ -29,33 +56,32 @@ object FigurinaGeometry {
     fun thin(w: Int, h: Int) = min(w, h) * 0.05f
     fun thick(w: Int, h: Int) = min(w, h) * (if (w < h) 0.17f else 0.15f)
 
-    /** Altezza della fascia in alto alla coordinata x: sottile a sinistra, spessa a destra. */
+    /** Altezza della fascia in alto alla coordinata x: spessa a sinistra (stemma), sottile a destra. */
     fun top(x: Float, w: Int, h: Int): Float {
         val a = thin(w, h); val b = thick(w, h)
-        return a + (b - a) * ss((x - 0.12f * w) / (0.20f * w))
+        return b + (a - b) * ss((x - 0.68f * w) / (0.20f * w))
     }
 
-    /** Spessore della fascia in basso alla coordinata x: spessa a sinistra, sottile a destra. */
+    /** Spessore della fascia in basso alla coordinata x: sottile a sinistra, spessa a destra (nome). */
     fun bottom(x: Float, w: Int, h: Int): Float {
         val a = thin(w, h); val b = thick(w, h)
-        return a + (b - a) * ss((w - x - 0.06f * w) / (0.20f * w))
+        return a + (b - a) * ss((x - 0.12f * w) / (0.20f * w))
     }
 
     fun side(w: Int) = w * 0.05f
 }
 
 object FigurinaRenderer {
-    const val RED = 0xFFC41626.toInt()
-
-    class Assets(val bold: Typeface, val script: Typeface, val logo: Bitmap)
+    class Assets(val bold: Typeface, val regular: Typeface, val script: Typeface, val logos: Map<FigurinaClub, Bitmap>)
 
     @Volatile private var cached: Assets? = null
 
     fun assets(ctx: Context): Assets = cached ?: synchronized(this) {
         cached ?: Assets(
             ResourcesCompat.getFont(ctx, R.font.oswald_700) ?: Typeface.DEFAULT_BOLD,
+            ResourcesCompat.getFont(ctx, R.font.oswald_400) ?: Typeface.DEFAULT,
             ResourcesCompat.getFont(ctx, R.font.kaushan_script) ?: Typeface.SERIF,
-            ctx.assets.open("figurine/paolo_sasso.png").use { BitmapFactory.decodeStream(it) },
+            FigurinaClub.entries.associateWith { c -> ctx.assets.open(c.logoAsset).use { BitmapFactory.decodeStream(it) } },
         ).also { cached = it }
     }
 
@@ -66,69 +92,66 @@ object FigurinaRenderer {
         val c = Canvas(target)
         val step = max(2, w / 300)
         val shadow = 0x5A000000
-        val red = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = RED
-            setShadowLayer(short * 0.014f, 0f, short * 0.008f, shadow)
-        }
-        // Onda in alto
+        val color = spec.club.color
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
         val top = Path().apply {
             moveTo(0f, 0f)
             var x = 0; while (x <= w) { lineTo(x.toFloat(), FigurinaGeometry.top(x.toFloat(), w, h)); x += step }
             lineTo(w.toFloat(), FigurinaGeometry.top(w.toFloat(), w, h)); lineTo(w.toFloat(), 0f); close()
         }
-        // Onda in basso
         val bottom = Path().apply {
             moveTo(0f, h.toFloat())
             var x = 0; while (x <= w) { lineTo(x.toFloat(), h - FigurinaGeometry.bottom(x.toFloat(), w, h)); x += step }
             lineTo(w.toFloat(), h - FigurinaGeometry.bottom(w.toFloat(), w, h)); lineTo(w.toFloat(), h.toFloat()); close()
         }
-        // Bordi laterali spessi (ombra verso la foto)
         val side = FigurinaGeometry.side(w)
-        red.setShadowLayer(short * 0.012f, short * 0.006f, 0f, shadow)
-        c.drawRect(0f, 0f, side, h.toFloat(), red)
-        red.setShadowLayer(short * 0.012f, -short * 0.006f, 0f, shadow)
-        c.drawRect(w - side, 0f, w.toFloat(), h.toFloat(), red)
-        red.setShadowLayer(short * 0.014f, 0f, short * 0.008f, shadow)
-        c.drawPath(top, red)
-        red.setShadowLayer(short * 0.014f, 0f, -short * 0.008f, shadow)
-        c.drawPath(bottom, red)
-        red.clearShadowLayer()
-        // Contorno
+        fill.setShadowLayer(short * 0.012f, short * 0.006f, 0f, shadow)
+        c.drawRect(0f, 0f, side, h.toFloat(), fill)
+        fill.setShadowLayer(short * 0.012f, -short * 0.006f, 0f, shadow)
+        c.drawRect(w - side, 0f, w.toFloat(), h.toFloat(), fill)
+        fill.setShadowLayer(short * 0.014f, 0f, short * 0.008f, shadow)
+        c.drawPath(top, fill)
+        fill.setShadowLayer(short * 0.014f, 0f, -short * 0.008f, shadow)
+        c.drawPath(bottom, fill)
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = RED; style = Paint.Style.STROKE; strokeWidth = short * 0.024f
+            this.color = color; style = Paint.Style.STROKE; strokeWidth = short * 0.024f
         })
 
         val thick = FigurinaGeometry.thick(w, h)
         val pad = short * 0.04f + side / 2
-        val text = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { color = Color.WHITE }
+        val text = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { this.color = Color.WHITE }
 
-        // Nome in alto a destra
-        val name = spec.name.trim().uppercase()
-        if (name.isNotEmpty()) {
-            text.typeface = a.bold
-            fit(text, name, w * 0.52f, thick * 0.5f)
-            text.textAlign = Paint.Align.RIGHT
-            c.drawText(name, w - pad, center(text, thick * 0.5f), text)
+        // In alto a sinistra: stemma, nome della società e sottotitolo
+        val logo = a.logos.getValue(spec.club)
+        val lh = thick * 0.86f
+        val lw = lh * logo.width / logo.height
+        val ly = thick * 0.5f - lh / 2
+        c.drawBitmap(logo, null, RectF(pad, ly, pad + lw, ly + lh), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        val tx = pad + lw + short * 0.025f
+        text.typeface = a.bold; text.textAlign = Paint.Align.LEFT
+        fit(text, spec.club.title, w * 0.70f - tx, thick * 0.42f)
+        if (spec.subtitle) {
+            c.drawText(spec.club.title, tx, center(text, thick * 0.36f), text)
+            val s0 = text.textSize
+            text.typeface = a.script; text.textSize = s0 * 0.8f
+            c.drawText(spec.club.subtitle, tx + s0 * 0.3f, center(text, thick * 0.75f), text)
+        } else {
+            c.drawText(spec.club.title, tx, center(text, thick * 0.5f), text)
         }
 
-        // In basso a sinistra: stemma dentro la barra, poi scritta e motto
-        val lh = thick * 0.84f
-        val lw = lh * a.logo.width / a.logo.height
-        val ly = h - thick * 0.5f - lh / 2
-        c.drawBitmap(a.logo, null, RectF(pad, ly, pad + lw, ly + lh), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-        val tx = pad + lw + short * 0.025f
-        val title = "POLISPORTIVA PAOLO SASSO"
-        text.typeface = a.bold
-        text.textAlign = Paint.Align.LEFT
-        fit(text, title, w * 0.70f - tx, thick * 0.42f)
-        if (spec.slogan) {
-            c.drawText(title, tx, center(text, h - thick * 0.64f), text)
-            val s = text.textSize
-            text.typeface = a.script
-            text.textSize = s * 0.8f
-            c.drawText("\"Cresciamo nello Sport\"", tx + s * 0.3f, center(text, h - thick * 0.25f), text)
-        } else {
-            c.drawText(title, tx, center(text, h - thick * 0.5f), text)
+        // In basso a destra: nome dell'atleta e gara · tempo · data
+        val name = spec.name.trim().uppercase()
+        val info = spec.infoLine.uppercase()
+        text.textAlign = Paint.Align.RIGHT
+        if (name.isNotEmpty()) {
+            text.typeface = a.bold
+            fit(text, name, w * 0.60f, thick * 0.46f)
+            c.drawText(name, w - pad, center(text, h - thick * (if (info.isEmpty()) 0.5f else 0.62f)), text)
+        }
+        if (info.isNotEmpty()) {
+            text.typeface = a.regular
+            fit(text, info, w * 0.60f, thick * 0.24f)
+            c.drawText(info, w - pad, center(text, h - thick * (if (name.isEmpty()) 0.5f else 0.24f)), text)
         }
     }
 

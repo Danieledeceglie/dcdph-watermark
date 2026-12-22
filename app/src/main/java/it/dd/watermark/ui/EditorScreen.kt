@@ -116,6 +116,8 @@ import it.dd.watermark.core.WatermarkConfig
 import it.dd.watermark.core.WatermarkRenderer
 import it.dd.watermark.core.FigurinaSpec
 import it.dd.watermark.core.FigurinaRenderer
+import it.dd.watermark.core.FigurinaClub
+import androidx.exifinterface.media.ExifInterface
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -245,7 +247,7 @@ private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
                 showOriginal -> Image(b.asImageBitmap(), contentDescription = "Originale", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize())
                 else -> PreviewCanvas(b, edit, cropMode = tool == Tool.CROP, logo = logoThumb, cfg = item.cfg, text = item.text,
-                    figurina = FigurinaSpec(item.figurina, item.tags.athlete, item.slogan), onEdit = vm::updateEdit)
+                    figurina = item.figurinaSpec(), onEdit = vm::updateEdit)
             }
             Text(
                 if (showOriginal) "ORIGINALE · tocca per tornare" else "Tocca la foto per vedere l'originale",
@@ -756,43 +758,74 @@ private fun LogoTile(label: String, selected: Boolean, onClick: () -> Unit, cont
 
 @Composable
 private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: PhotoEdit, many: Boolean) {
+    val ctx = LocalContext.current
+    // Data dello scatto (EXIF), per compilare la data della figurina.
+    var shotDate by remember(item.uri) { mutableStateOf("") }
+    LaunchedEffect(item.uri) {
+        shotDate = withContext(Dispatchers.IO) {
+            runCatching {
+                ctx.contentResolver.openInputStream(item.uri)!!.use { ExifInterface(it) }
+                    .getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                    ?.let { d -> "${d.substring(8, 10)}/${d.substring(5, 7)}/${d.substring(0, 4)}" }
+            }.getOrNull() ?: java.time.LocalDate.now().let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) }
+        }
+    }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (item.figurina) Pista.Red else Pista.Card)
-            .clickable { vm.setFigurina(!item.figurina, item.slogan) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(if (item.figurina) Color(item.club.color) else Pista.Card)
+            .clickable {
+                val on = !item.figurina
+                vm.updateItem {
+                    it.copy(figurina = on, club = FigurinaClub.guess(it.tags.team) ?: it.club, date = it.date.ifBlank { shotDate })
+                }
+            }.padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("FIGURINA PAOLO SASSO", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
-            Text("Onde rosse, nome in alto, stemma e scritta in basso", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            Text("FIGURINA", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+            Text("Società in alto, atleta, gara, tempo e data in basso", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
         }
-        Switch(item.figurina, { vm.setFigurina(it, item.slogan) },
-            colors = SwitchDefaults.colors(checkedTrackColor = Color.White, checkedThumbColor = Pista.Red))
+        Switch(item.figurina, { on ->
+            vm.updateItem { it.copy(figurina = on, club = FigurinaClub.guess(it.tags.team) ?: it.club, date = it.date.ifBlank { shotDate }) }
+        }, colors = SwitchDefaults.colors(checkedTrackColor = Color.White, checkedThumbColor = Color(item.club.color)))
     }
-    if (item.figurina) {
-        val t = item.tags
-        val lists = ui.tagLists
-        DropdownField("Nome atleta", t.athlete, lists.athletes.map { Option(it.label, it.name) },
-            onValue = { vm.updateTags(t.copy(athlete = it)) },
-            onPick = { o ->
-                val a = lists.athletes.firstOrNull { it.name == o.value }
-                vm.updateTags(t.copy(athlete = o.value, bib = a?.bib?.ifBlank { t.bib } ?: t.bib, team = a?.team?.ifBlank { t.team } ?: t.team))
-            },
-            onAdd = { v -> vm.updateTagLists { it.withAthlete(Athlete(v, t.bib, t.team)) }; vm.updateTags(t.copy(athlete = v)) },
-            onRemove = null)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Motto \"Cresciamo nello Sport\"", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Switch(item.slogan, { vm.setFigurina(true, it) },
-                colors = SwitchDefaults.colors(checkedTrackColor = Pista.Red, checkedThumbColor = Color.White))
-        }
-        if (edit.aspect != CropAspect.PORTRAIT) TextButton(
-            onClick = { vm.updateEdit(edit.copy(aspect = CropAspect.PORTRAIT, zoom = 1f, cx = 0.5f, cy = 0.5f)) },
-            contentPadding = PaddingValues(0.dp),
-        ) { Text("Usa il formato figurina 4:5", color = Pista.RedSoft, fontWeight = FontWeight.Bold) }
-        Text("Il nome è quello del tag Atleta. Il tuo logo resta se lo hai scelto in Logo (puoi mettere \"Nessuno\").",
-            color = Pista.Mute, fontSize = 12.sp)
-        if (many) TextButton(onClick = vm::applyLogoToAll, contentPadding = PaddingValues(0.dp)) {
-            Text("Figurina su tutte le foto", color = Pista.RedSoft, fontWeight = FontWeight.Bold)
-        }
+    if (!item.figurina) return
+    ChipsRow {
+        FigurinaClub.entries.forEach { c -> PistaChip(c.label, item.club == c) { vm.updateItem { it.copy(club = c) } } }
+    }
+    val t = item.tags
+    val lists = ui.tagLists
+    DropdownField("Atleta", t.athlete, lists.athletes.map { Option(it.label, it.name) },
+        onValue = { vm.updateTags(t.copy(athlete = it)) },
+        onPick = { o ->
+            val a = lists.athletes.firstOrNull { it.name == o.value }
+            vm.updateTags(t.copy(athlete = o.value, bib = a?.bib?.ifBlank { t.bib } ?: t.bib, team = a?.team?.ifBlank { t.team } ?: t.team))
+            FigurinaClub.guess(a?.team ?: "")?.let { c -> vm.updateItem { it.copy(club = c) } }
+        },
+        onAdd = { v -> vm.updateTagLists { it.withAthlete(Athlete(v, t.bib, t.team)) }; vm.updateTags(t.copy(athlete = v)) },
+        onRemove = null)
+    DropdownField("Gara", t.race, lists.races.map { Option(it, it) }, onValue = { vm.updateTags(t.copy(race = it)) },
+        onAdd = { v -> vm.updateTagLists { it.withRace(v) }; vm.updateTags(t.copy(race = v)) }, onRemove = null)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(item.time, { v -> vm.updateItem { it.copy(time = v) } }, singleLine = true, colors = fieldColors(),
+            label = { Text("Tempo o misura") }, placeholder = { Text("12\"45 · 4,85 m") }, modifier = Modifier.weight(1f))
+        OutlinedTextField(item.date, { v -> vm.updateItem { it.copy(date = v) } }, singleLine = true, colors = fieldColors(),
+            label = { Text("Data") }, modifier = Modifier.weight(1f))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Mostra \"${item.club.subtitle.trim('"')}\"", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f))
+        Switch(item.slogan, { v -> vm.updateItem { it.copy(slogan = v) } },
+            colors = SwitchDefaults.colors(checkedTrackColor = Pista.Red, checkedThumbColor = Color.White))
+    }
+    if (edit.aspect != CropAspect.PORTRAIT) TextButton(
+        onClick = { vm.updateEdit(edit.copy(aspect = CropAspect.PORTRAIT, zoom = 1f, cx = 0.5f, cy = 0.5f)) },
+        contentPadding = PaddingValues(0.dp),
+    ) { Text("Usa il formato figurina 4:5", color = Pista.RedSoft, fontWeight = FontWeight.Bold) }
+    Text("Campi vuoti = non compaiono. Il tuo logo resta se lo hai scelto in Logo (puoi mettere \"Nessuno\").",
+        color = Pista.Mute, fontSize = 12.sp)
+    if (many) TextButton(onClick = vm::applyLogoToAll, contentPadding = PaddingValues(0.dp)) {
+        Text("Figurina su tutte le foto", color = Pista.RedSoft, fontWeight = FontWeight.Bold)
     }
 }
 

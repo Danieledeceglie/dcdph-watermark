@@ -126,10 +126,13 @@ class PhotoEditTest {
 
     @Test fun figurinaOndeSopraESotto() {
         val w = 1080; val h = 1350
-        // In alto: sottile a sinistra, spessa a destra. In basso: il contrario.
-        assertTrue(FigurinaGeometry.top(0f, w, h) < FigurinaGeometry.top(w.toFloat(), w, h))
-        assertTrue(FigurinaGeometry.bottom(0f, w, h) > FigurinaGeometry.bottom(w.toFloat(), w, h))
-        assertEquals(FigurinaGeometry.thick(w, h), FigurinaGeometry.top(w.toFloat(), w, h), 0.01f)
+        // In alto: spessa a sinistra (stemma). In basso: spessa a destra (nome).
+        assertTrue(FigurinaGeometry.top(0f, w, h) > FigurinaGeometry.top(w.toFloat(), w, h))
+        assertTrue(FigurinaGeometry.bottom(0f, w, h) < FigurinaGeometry.bottom(w.toFloat(), w, h))
+        assertEquals(FigurinaGeometry.thick(w, h), FigurinaGeometry.top(0f, w, h), 0.01f)
+        assertEquals(FigurinaClub.EXPRIVIA, FigurinaClub.guess("A.A. Exprivia DAI Optical"))
+        assertEquals(FigurinaClub.PAOLO_SASSO, FigurinaClub.guess("Polisportiva Paolo Sasso"))
+        assertEquals("100 METRI  ·  12\"45", FigurinaSpec(race = "100 METRI", time = "12\"45").infoLine)
         assertEquals(54f, FigurinaGeometry.side(w), 0.01f)
     }
 }
