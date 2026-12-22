@@ -467,7 +467,7 @@ private fun AutoPanel(e: PhotoEdit, base: Bitmap?, onEdit: (PhotoEdit) -> Unit) 
     OutlinedButton(
         enabled = base != null,
         onClick = {
-            val b = base ?: return@Button
+            val b = base ?: return@OutlinedButton
             val small = Bitmap.createScaledBitmap(b, 256, (256f * b.height / b.width).roundToInt().coerceAtLeast(1), true)
             val px = IntArray(small.width * small.height)
             small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
