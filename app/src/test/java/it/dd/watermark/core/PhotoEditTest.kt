@@ -141,4 +141,14 @@ class PhotoEditTest {
         assertEquals(4000, c.height)
         assertEquals(4.9f / 6.5f, c.width.toFloat() / c.height, 0.002f)
     }
+
+    @Test fun fotoNitidaNonAmplificaLaGrana() {
+        // Zona piatta con piccola grana (±2): non deve aumentare.
+        val w = 8
+        val row = IntArray(w) { val v = if (it % 2 == 0) 0x7E else 0x82; (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        val flat = IntArray(4) { 0xFF808080.toInt() }
+        val pass = PixelPass(PhotoEdit(sharpen = 1f), w, 1)
+        pass.process(row, 0, 1, PixelPass.Blur(flat, 4, 1, w, 1), null, PixelPass.Blur(flat, 4, 1, w, 1))
+        row.forEach { assertTrue(kotlin.math.abs((it and 0xFF) - 0x80) <= 2) }
+    }
 }

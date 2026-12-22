@@ -39,8 +39,9 @@ object EditRenderer {
     fun applyPixels(bmp: Bitmap, e: PhotoEdit) {
         val w = bmp.width; val h = bmp.height
         // Nitidezza: sfocatura ~ 1/3 (raggio di pochi pixel sulla foto intera, proporzionato sull'anteprima).
-        val fineDiv = if (maxOf(w, h) > 2400) 3 else 2
+        val fineDiv = if (maxOf(w, h) > 4500) 3 else 2
         val fine = if (e.sharpen != 0f) blur(bmp, fineDiv) else null
+        val medium = if (e.sharpen != 0f) blur(bmp, fineDiv * 4) else null
         val coarse = if (e.clarity != 0f) blur(bmp, (maxOf(w, h) / 60).coerceAtLeast(4)) else null
         val pass = PixelPass(e, w, h)
         val band = (262_144 / w).coerceIn(1, h)
@@ -49,7 +50,7 @@ object EditRenderer {
         while (y < h) {
             val n = minOf(band, h - y)
             bmp.getPixels(row, 0, w, 0, y, w, n)
-            pass.process(row, y, n, fine, coarse)
+            pass.process(row, y, n, fine, coarse, medium)
             bmp.setPixels(row, 0, w, 0, y, w, n)
             y += n
         }

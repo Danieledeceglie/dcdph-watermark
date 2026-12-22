@@ -34,11 +34,18 @@ class PixelPass(private val e: PhotoEdit, private val width: Int, private val he
     private val tmp = FloatArray(3)
     private val tmp2 = FloatArray(3)
 
-    /** Elabora una riga (o un blocco di righe) a partire dalla riga [y0]. */
-    fun process(row: IntArray, y0: Int, rows: Int, fine: Blur?, coarse: Blur?) {
+    private val tmp3 = FloatArray(3)
+
+    /**
+     * Elabora una riga (o un blocco di righe) a partire dalla riga [y0].
+     * Nitidezza "intelligente" (come Foto nitida): rafforza solo i contorni veri, ignora la grana
+     * (soglia sui dettagli minimi) e nelle zone piatte riduce un po' il rumore invece di amplificarlo.
+     * [medium] serve a distinguere i contorni (struttura a media scala) dalla grana; null = tutto contorno.
+     */
+    fun process(row: IntArray, y0: Int, rows: Int, fine: Blur?, coarse: Blur?, medium: Blur? = null) {
         val cxv = width / 2f; val cyv = height / 2f
         val maxD2 = cxv * cxv + cyv * cyv
-        val sharpen = e.sharpen * 1.6f
+        val sharpen = e.sharpen * 3.0f
         val clarity = e.clarity * 0.9f
         for (j in 0 until rows) {
             val y = y0 + j
@@ -50,7 +57,23 @@ class PixelPass(private val e: PhotoEdit, private val width: Int, private val he
                 var b = (p and 0xFF).toFloat()
                 if (fine != null && sharpen != 0f) {
                     fine.sample(x, y, tmp)
-                    r += sharpen * (r - tmp[0]); g += sharpen * (g - tmp[1]); b += sharpen * (b - tmp[2])
+                    val l = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                    val lf = 0.2126f * tmp[0] + 0.7152f * tmp[1] + 0.0722f * tmp[2]
+                    // Quanto è "contorno" questo punto (0 = zona piatta, 1 = bordo netto).
+                    val edge = if (medium != null) {
+                        medium.sample(x, y, tmp3)
+                        val lm = 0.2126f * tmp3[0] + 0.7152f * tmp3[1] + 0.0722f * tmp3[2]
+                        val t = ((kotlin.math.abs(lf - lm) - 2f) / 10f).coerceIn(0f, 1f)
+                        t * t * (3 - 2 * t)
+                    } else 1f
+                    // Riduzione rumore nelle zone piatte.
+                    val nr = 0.22f * e.sharpen * (1f - edge)
+                    r += (tmp[0] - r) * nr; g += (tmp[1] - g) * nr; b += (tmp[2] - b) * nr
+                    // Dettaglio sopra la soglia della grana, solo sulla luminanza (niente rumore di colore).
+                    val d = l - lf
+                    val dt = if (d > 3f) d - 3f else if (d < -3f) d + 3f else 0f
+                    val dl = (sharpen * dt * (0.12f + 0.88f * edge)).coerceIn(-45f, 45f)
+                    r += dl; g += dl; b += dl
                 }
                 if (coarse != null && clarity != 0f) {
                     coarse.sample(x, y, tmp2)
