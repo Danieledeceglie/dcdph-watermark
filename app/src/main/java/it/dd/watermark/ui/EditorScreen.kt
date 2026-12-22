@@ -450,7 +450,7 @@ private fun PistaChip(label: String, selected: Boolean, dot: Boolean = false, on
 private fun AutoPanel(e: PhotoEdit, base: Bitmap?, onEdit: (PhotoEdit) -> Unit) {
     // Foto WOW: nitidezza pulita, profondità, luce e colori; volti e forme restano identici.
     Button(
-        onClick = { onEdit(e.copy(wow = if (e.wow > 0f) 0f else 1f)) },
+        onClick = { onEdit(if (e.wow > 0f) e.copy(wow = 0f, hd = 0f) else e.copy(wow = 1f, hd = 1f)) },
         modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = if (e.wow > 0f) Pista.Live else Pista.Red, contentColor = Color.White),
     ) {
@@ -459,9 +459,9 @@ private fun AutoPanel(e: PhotoEdit, base: Bitmap?, onEdit: (PhotoEdit) -> Unit) 
         Text(if (e.wow > 0f) "FOTO WOW ATTIVA ✓" else "FOTO WOW", fontWeight = FontWeight.Black, letterSpacing = 1.sp, fontSize = 16.sp)
     }
     if (e.wow > 0f) ChipsRow {
-        listOf("Naturale" to 0.55f, "Wow" to 1f).forEach { (label, v) -> PistaChip(label, abs(e.wow - v) < 0.01f) { onEdit(e.copy(wow = v)) } }
+        listOf("Naturale" to 0.55f, "Wow" to 1f).forEach { (label, v) -> PistaChip(label, abs(e.wow - v) < 0.01f) { onEdit(e.copy(wow = v, hd = if (v < 1f) 0.6f else 1f)) } }
     }
-    Text("Più nitida senza grana, più profondità, ombre e luci bilanciate, colori vivi. Volti e forme restano identici.",
+    Text("Linee HD, più profondità, ombre e luci bilanciate, colori vivi. Volti e forme restano identici.",
         color = Pista.Mute, fontSize = 12.sp)
     Text("ALTRO", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp)
     OutlinedButton(
@@ -483,6 +483,14 @@ private fun AutoPanel(e: PhotoEdit, base: Bitmap?, onEdit: (PhotoEdit) -> Unit) 
     }
     Text("Luce, colori e nitidezza calcolati sulla foto. Poi puoi ritoccare in Regola.", color = Pista.Mute, fontSize = 12.sp)
     // Nitidezza rapida: dettagli fini (nitidezza) + un po' di contrasto locale (definizione).
+    Text("LINEE HD", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp)
+    Text("Recupera la nitidezza persa per la leggera sfocatura dell'obiettivo: linee definite, senza inventare nulla.",
+        color = Pista.Mute, fontSize = 12.sp)
+    ChipsRow {
+        listOf("No" to 0f, "Leggero" to 0.6f, "HD" to 1f, "Massimo" to 1.4f).forEach { (label, v) ->
+            PistaChip(label, abs(e.hd - v) < 0.01f) { onEdit(e.copy(hd = v)) }
+        }
+    }
     Text("FOTO NITIDA", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp)
     Text("Contorni più netti senza aumentare la grana.", color = Pista.Mute, fontSize = 12.sp)
     ChipsRow {

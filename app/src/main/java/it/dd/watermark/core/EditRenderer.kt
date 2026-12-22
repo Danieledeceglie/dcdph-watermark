@@ -38,10 +38,51 @@ object EditRenderer {
 
     /** Luce, colore, nitidezza, definizione e vignettatura, a blocchi di righe per non occupare troppa memoria. */
     fun applyPixels(bmp: Bitmap, e: PhotoEdit) {
+        if (e.hd > 0f) applyHd(bmp, e.hd)
         if (e.wow > 0f) applyWow(bmp, e.wow)
-        val rest = e.copy(wow = 0f)
+        val rest = e.copy(wow = 0f, hd = 0f)
         if (!rest.hasPixelWork) return
         applyBasic(bmp, rest)
+    }
+
+    /** Linee HD a strisce di blocchi elaborati in parallelo su tutti i core (vedi [HdDeconv]). */
+    fun applyHd(bmp: Bitmap, strength: Float) {
+        val w = bmp.width; val h = bmp.height
+        val sigma = HdDeconv.sigmaFor(maxOf(w, h))
+        val m = HdDeconv.marginFor(sigma)
+        val t = 512
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(threads)
+        try {
+            var pending: Pair<Int, IntArray>? = null
+            var y = 0
+            while (y < h) {
+                val th = minOf(t, h - y)
+                val stripe = IntArray(w * th)
+                val tasks = ArrayList<java.util.concurrent.Callable<Unit>>()
+                var x = 0
+                while (x < w) {
+                    val tx = x; val tw = minOf(t, w - x); val ty = y
+                    val x0 = maxOf(0, tx - m); val y0 = maxOf(0, ty - m)
+                    val x1 = minOf(w, tx + tw + m); val y1 = minOf(h, ty + th + m)
+                    val bw = x1 - x0; val bh = y1 - y0
+                    val px = IntArray(bw * bh); bmp.getPixels(px, 0, bw, x0, y0, bw, bh)
+                    tasks += java.util.concurrent.Callable {
+                        val out = HdDeconv(sigma, strength).processTile(px, bw, bh)
+                        for (j in 0 until th) System.arraycopy(out, (ty - y0 + j) * bw + (tx - x0), stripe, j * w + tx, tw)
+                    }
+                    x += t
+                }
+                pool.invokeAll(tasks).forEach { it.get() }
+                // La striscia precedente si scrive solo ora: serviva intatta come margine di questa.
+                pending?.let { (sy, sp) -> bmp.setPixels(sp, 0, w, 0, sy, w, sp.size / w) }
+                pending = y to stripe
+                y += th
+            }
+            pending?.let { (sy, sp) -> bmp.setPixels(sp, 0, w, 0, sy, w, sp.size / w) }
+        } finally {
+            pool.shutdown()
+        }
     }
 
     /** Foto WOW a blocchi con margine (vedi [WowEnhancer]). */

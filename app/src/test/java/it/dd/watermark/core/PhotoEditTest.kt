@@ -170,4 +170,21 @@ class PhotoEditTest {
         val flat = (5 until 35).map { out[it * w + 8] and 0xFF }
         assertTrue(flat.max() - flat.min() <= 8)
     }
+
+    @Test fun lineeHdRendonoPiuNettoUnBordoSfocatoSenzaSpostarlo() {
+        val w = 48; val h = 8
+        // Bordo sfumato su 6 pixel tra 60 e 190.
+        val px = IntArray(w * h) { i ->
+            val x = i % w; val v = (60 + 130 * ((x - 21).coerceIn(0, 6) / 6f)).toInt()
+            (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        val out = HdDeconv(1.5f, 1f).processTile(px, w, h)
+        val y = 4
+        val before = (px[y * w + 25] and 0xFF) - (px[y * w + 23] and 0xFF)
+        val after = (out[y * w + 25] and 0xFF) - (out[y * w + 23] and 0xFF)
+        assertTrue(after > before)                              // transizione più ripida = linea più netta
+        assertTrue((out[y * w + 5] and 0xFF) in 55..65)        // zone piatte invariate
+        assertTrue((out[y * w + 42] and 0xFF) in 185..195)
+        assertEquals(2.2f, HdDeconv.sigmaFor(6960), 0.01f)
+    }
 }
