@@ -117,6 +117,8 @@ data class EditorSession(
     val items: List<EditItem>,
     val index: Int = 0,
     val step: EditorStep = EditorStep.EDIT,
+    /** Aperta dall'area Figurine: ogni foto parte già come figurina 4:5. */
+    val figurine: Boolean = false,
 ) {
     val current get() = items[index.coerceIn(0, items.lastIndex)]
     val isLast get() = index >= items.lastIndex
@@ -440,12 +442,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(items = s.items.mapIndexed { j, it -> if (j == i) f(it) else it })
     }
 
-    fun startEditor(uris: List<Uri>) {
+    fun startEditor(uris: List<Uri>, figurine: Boolean = false) {
         if (uris.isEmpty()) return
-        val base = PhotoTags(album = prefs.outputAlbum)
-        val logo = _ui.value.activeLogo
+        val base = PhotoTags(album = if (figurine) "Figurine" else prefs.outputAlbum)
+        val logo = if (figurine) null else _ui.value.activeLogo
         val cfg = _ui.value.config
-        _ui.update { it.copy(editor = EditorSession(uris.distinct().map { u -> EditItem(u, tags = base, logo = logo, cfg = cfg) })) }
+        val edit = if (figurine) PhotoEdit(aspect = it.dd.watermark.core.CropAspect.PORTRAIT) else PhotoEdit()
+        val items = uris.distinct().map { u -> EditItem(u, edit = edit, tags = base, logo = logo, cfg = cfg, figurina = figurine) }
+        _ui.update { it.copy(editor = EditorSession(items, figurine = figurine)) }
     }
 
     fun closeEditor() = _ui.update { it.copy(editor = null) }

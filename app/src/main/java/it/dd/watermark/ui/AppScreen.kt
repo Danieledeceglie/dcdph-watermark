@@ -157,6 +157,9 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     // Nuove foto: scegli → modifica → tag → salva
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { vm.startEditor(it) }
     val pickPhotos = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    // Area Figurine: stesso flusso, ma ogni foto parte come figurina
+    val figPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { vm.startEditor(it, figurine = true) }
+    val pickFigurine = { figPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     // Aggiornamento pronto: la richiesta di installazione parte da qui, con l'app in primo piano.
     val update by Updater.state.collectAsStateWithLifecycle()
@@ -188,7 +191,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
         return
     }
     ui.editor?.let { session ->
-        EditorScreen(vm, ui, session, onMore = pickPhotos, onGallery = { tab = Tab.SHARE })
+        EditorScreen(vm, ui, session, onMore = if (session.figurine) pickFigurine else pickPhotos, onGallery = { tab = Tab.SHARE })
         return
     }
 
@@ -238,7 +241,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                     }
                 }
                 when (page) {
-                    Tab.HOME -> item { HomeTab(vm, ui, engine, hasMedia, perm, onNewPhotos = pickPhotos) { tab = it } }
+                    Tab.HOME -> item { HomeTab(vm, ui, engine, hasMedia, perm, onNewPhotos = pickPhotos, onFigurine = pickFigurine) { tab = it } }
                     Tab.WATERMARK -> item { WatermarkTab(vm, ui) }
                     Tab.AUTO -> item { AutoTab(vm, ui, engine, hasMedia, perm) }
                     Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
@@ -247,7 +250,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                     Tab.HYPEROS -> item { HyperOsTab(perm) }
                     Tab.SETTINGS -> item { SettingsTab(vm, ui) }
                     Tab.SITE -> item { SiteTab(vm, ui) { tab = it } }
-                    Tab.MORE -> item { MoreTab(ui, perm, onNewPhotos = pickPhotos) { tab = it } }
+                    Tab.MORE -> item { MoreTab(ui, perm, onNewPhotos = pickPhotos, onFigurine = pickFigurine) { tab = it } }
                 }
             }
         }

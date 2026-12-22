@@ -192,7 +192,7 @@ internal fun EditorScreen(
 @Composable
 private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
     val ctx = LocalContext.current
-    var tool by remember { mutableStateOf(Tool.AUTO) }
+    var tool by remember { mutableStateOf(if (s.figurine) Tool.CARD else Tool.AUTO) }
     var showOriginal by remember { mutableStateOf(false) }
     val item = s.current
     val edit = item.edit
@@ -218,7 +218,7 @@ private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = vm::closeEditor) { Icon(Icons.Rounded.Close, contentDescription = "Chiudi", tint = Color.White) }
             Column(Modifier.weight(1f)) {
-                Text("ELABORA", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                Text(if (s.figurine) "FIGURINE" else "ELABORA", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                 Text("Foto ${s.index + 1} di ${s.items.size}", color = Pista.Mute, fontSize = 12.sp)
             }
             IconButton(onClick = { showOriginal = !showOriginal }) {
@@ -769,6 +769,7 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
                     ?.let { d -> "${d.substring(8, 10)}/${d.substring(5, 7)}/${d.substring(0, 4)}" }
             }.getOrNull() ?: java.time.LocalDate.now().let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) }
         }
+        if (item.figurina && item.date.isBlank()) vm.updateItem { it.copy(date = shotDate) }
     }
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))

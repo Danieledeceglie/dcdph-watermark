@@ -1,5 +1,8 @@
 package it.dd.watermark.ui
 
+import androidx.compose.material.icons.rounded.Style
+import android.graphics.BitmapFactory
+import it.dd.watermark.core.FigurinaClub
 import android.content.Intent
 import android.net.Uri
 import android.util.Size
@@ -132,6 +135,7 @@ internal fun HomeTab(
     hasMedia: Boolean,
     perm: Int,
     onNewPhotos: () -> Unit = {},
+    onFigurine: () -> Unit = {},
     navigate: (Tab) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -188,6 +192,7 @@ internal fun HomeTab(
                     }
                 }
             }
+            FigurineBanner(onFigurine)
         }
 
         if (ui.recentOutputs.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -440,13 +445,42 @@ private fun CheckItem(label: String, ok: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** Ingresso all'area Figurine: metà rosso Paolo Sasso, metà blu Exprivia, con i due stemmi. */
 @Composable
-internal fun MoreTab(ui: UiState, perm: Int, onNewPhotos: () -> Unit, navigate: (Tab) -> Unit) {
+private fun FigurineBanner(onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    val logos = remember {
+        FigurinaClub.entries.map { c -> runCatching { ctx.assets.open(c.logoAsset).use { BitmapFactory.decodeStream(it) }.asImageBitmap() }.getOrNull() }
+    }
+    Box(
+        Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick)
+            .drawBehind {
+                drawRect(Color(FigurinaClub.PAOLO_SASSO.color))
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(size.width * 0.62f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height); lineTo(size.width * 0.48f, size.height); close()
+                }
+                drawPath(p, Color(FigurinaClub.EXPRIVIA.color))
+            }
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        Column(Modifier.align(Alignment.CenterStart)) {
+            Text("FIGURINE", color = Color.White, fontWeight = FontWeight.Black, fontSize = 30.sp, letterSpacing = 1.sp)
+            Text("Atleta · gara · tempo · data", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            logos.forEach { b -> if (b != null) Image(b, null, modifier = Modifier.height(64.dp)) }
+        }
+    }
+}
+
+@Composable
+internal fun MoreTab(ui: UiState, perm: Int, onNewPhotos: () -> Unit, onFigurine: () -> Unit = {}, navigate: (Tab) -> Unit) {
     val ctx = LocalContext.current
     val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
     val groups = listOf(
         "Foto" to listOf(
             HomeAction(null, "Elabora", "Seleziona foto, modifica, tagga e salva", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
+            HomeAction(null, "Figurine", "Paolo Sasso · Exprivia DAI Optical", Icons.Rounded.Style, onClick = onFigurine),
             HomeAction(Tab.BATCH, "Elabora album interi", "Logo su tutte le foto di un album", Icons.Rounded.Collections),
             HomeAction(Tab.HISTORY, "Storico", "${ui.processedCount} foto elaborate", Icons.Rounded.History),
             HomeAction(null, "Apri la Galleria del telefono", "Album \"${ui.outputAlbum}\"", Icons.Rounded.PhotoLibrary) {
