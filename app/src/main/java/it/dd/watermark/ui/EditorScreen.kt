@@ -466,6 +466,15 @@ private fun AutoPanel(e: PhotoEdit, base: Bitmap?, onEdit: (PhotoEdit) -> Unit) 
         Text(if (e.look == "AUTO") "MIGLIORATA ✓" else "MIGLIORA AUTOMATICAMENTE", fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
     }
     Text("Luce, colori e nitidezza calcolati sulla foto. Poi puoi ritoccare in Regola.", color = Pista.Mute, fontSize = 12.sp)
+    // Nitidezza rapida: dettagli fini (nitidezza) + un po' di contrasto locale (definizione).
+    Text("NITIDEZZA", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp)
+    ChipsRow {
+        listOf(Triple("No", 0f, 0f), Triple("Leggera", 0.3f, 0.05f), Triple("Media", 0.6f, 0.12f), Triple("Forte", 0.9f, 0.2f))
+            .forEach { (label, sh, cl) ->
+                PistaChip(label, abs(e.sharpen - sh) < 0.01f) { onEdit(e.copy(sharpen = sh, clarity = if (sh == 0f) 0f else maxOf(e.clarity, cl))) }
+            }
+    }
+    Text("STILI", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp)
     ChipsRow {
         Look.entries.forEach { l ->
             PistaChip(l.label, e.look == l.name || (l == Look.NONE && e.look.isEmpty() && !e.hasPixelWork)) { onEdit(l.apply(e)) }
