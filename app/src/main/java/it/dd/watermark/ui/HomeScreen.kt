@@ -465,6 +465,7 @@ internal fun MoreTab(ui: UiState, perm: Int, onNewPhotos: () -> Unit, navigate: 
         "App" to listOf(
             HomeAction(Tab.HYPEROS, "HyperOS", if (batteryOk) "Configurato" else "Da completare", Icons.Rounded.BatteryChargingFull,
                 warn = !batteryOk),
+            HomeAction(Tab.SETTINGS, "Elenchi tag", "Società, album, atleti, gare", Icons.Rounded.Settings),
             HomeAction(Tab.SETTINGS, "Impostazioni", "Sito, Drive, album, aggiornamenti", Icons.Rounded.Settings),
         ),
     )

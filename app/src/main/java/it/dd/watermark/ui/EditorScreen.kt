@@ -601,7 +601,7 @@ private fun TagPanel(vm: MainViewModel, ui: UiState, t: PhotoTags) {
             onRemove = { o -> vm.updateTagLists { it.withoutRace(o.value) } },
             modifier = Modifier.weight(0.6f))
     }
-    Text("Tocca la freccia per l'elenco. Scegliendo un atleta si compilano pettorale e società. Album, società e gara restano per la foto successiva.",
+    Text("Tocca la freccia per l'elenco (si gestisce in Impostazioni → Elenchi per i tag). Scegliendo un atleta si compilano pettorale e società. Album, società e gara restano per la foto successiva.",
         color = Pista.Mute, fontSize = 12.sp)
 }
 

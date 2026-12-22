@@ -602,6 +602,7 @@ internal fun HyperOsTab(perm: Int) {
 internal fun SettingsTab(vm: MainViewModel, ui: UiState) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutputAlbumSection(ui.outputAlbum, vm::setOutputAlbum)
+        TagListsSection(vm, ui.tagLists)
         SiteSection(ui.site, vm)
         DriveSection(ui.drive, vm)
         UpdateSection(ui.autoUpdate, vm)

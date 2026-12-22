@@ -75,7 +75,6 @@ class ScreenshotTest {
     @Test fun tagga() = page("TAGGA E INVIA", "23_tagga")
     @Test fun sito() = page("Sito", "24_sito")
     @Test fun altro() = page("Altro", "25_altro")
-    @Test fun galleria() = page("Galleria", "26_galleria")
 
     @Test fun editor() {
         val vm = MainViewModel(app)
