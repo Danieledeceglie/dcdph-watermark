@@ -94,6 +94,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -247,7 +249,7 @@ private fun EditStep(vm: MainViewModel, ui: UiState, s: EditorSession) {
                 showOriginal -> Image(b.asImageBitmap(), contentDescription = "Originale", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize())
                 else -> PreviewCanvas(b, edit, cropMode = tool == Tool.CROP, logo = logoThumb, cfg = item.cfg, text = item.text,
-                    figurina = item.figurinaSpec(), onEdit = vm::updateEdit)
+                    figurina = item.figurinaSpec(), panZoom = item.figurina, onEdit = vm::updateEdit)
             }
             Text(
                 if (showOriginal) "ORIGINALE · tocca per tornare" else "Tocca la foto per vedere l'originale",
@@ -334,10 +336,14 @@ private fun PreviewCanvas(
     cfg: WatermarkConfig,
     text: TextStamp,
     figurina: FigurinaSpec,
+    panZoom: Boolean = false,
     onEdit: (PhotoEdit) -> Unit,
 ) {
     val ctx = LocalContext.current
     var shown by remember { mutableStateOf<ImageBitmap?>(null) }
+    // Spostamento/zoom "provvisori" mentre le dita si muovono: la foto vera si ridisegna appena possibile.
+    var gScale by remember { mutableStateOf(1f) }
+    var gOff by remember { mutableStateOf(Offset.Zero) }
     val renderKey = if (cropMode) edit.copy(cx = 0.5f, cy = 0.5f, zoom = 1f, aspect = CropAspect.ORIGINAL, maxSide = 0) else edit.copy(maxSide = 0)
     LaunchedEffect(base, renderKey, cropMode, logo, cfg, text, figurina) {
         delay(40)
@@ -348,11 +354,30 @@ private fun PreviewCanvas(
             if (!cropMode) TextStampRenderer.draw(r, text)
             r.asImageBitmap()
         }
+        gScale = 1f; gOff = Offset.Zero
     }
     val img = shown ?: return
     val current by rememberUpdatedState(edit)
     Canvas(
-        Modifier.fillMaxSize().pointerInput(cropMode, img.width, img.height) {
+        Modifier.fillMaxSize().pointerInput(cropMode, panZoom, img.width, img.height) {
+            if (!cropMode && panZoom) {
+                // Figurina: pizzica per ingrandire, trascina per centrare la foto nella cornice.
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val e = current
+                    val (rw, rh) = EditGeometry.rotatedSize(base.width, base.height, e.turns)
+                    val c = EditGeometry.crop(rw, rh, e)
+                    val fit = min(size.width / img.width.toFloat(), size.height / img.height.toFloat())
+                    val nz = (e.zoom * zoom).coerceIn(1f, 5f)
+                    onEdit(e.copy(
+                        zoom = nz,
+                        cx = (e.cx - pan.x / (img.width * fit) * c.width / rw).coerceIn(0f, 1f),
+                        cy = (e.cy - pan.y / (img.height * fit) * c.height / rh).coerceIn(0f, 1f),
+                    ))
+                    gScale *= nz / e.zoom
+                    gOff += pan
+                }
+                return@pointerInput
+            }
             if (!cropMode) return@pointerInput
             detectTransformGestures { _, pan, zoom, _ ->
                 val fit = min(size.width / img.width.toFloat(), size.height / img.height.toFloat())
@@ -370,8 +395,15 @@ private fun PreviewCanvas(
         val dh = img.height * fit
         val ox = (size.width - dw) / 2
         val oy = (size.height - dh) / 2
-        drawImage(img, dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
-            dstSize = IntSize(dw.roundToInt().coerceAtLeast(1), dh.roundToInt().coerceAtLeast(1)), filterQuality = FilterQuality.Medium)
+        clipRect(ox, oy, ox + dw, oy + dh) {
+            withTransform({
+                translate(gOff.x, gOff.y)
+                scale(gScale, gScale, Offset(ox + dw / 2, oy + dh / 2))
+            }) {
+                drawImage(img, dstOffset = IntOffset(ox.roundToInt(), oy.roundToInt()),
+                    dstSize = IntSize(dw.roundToInt().coerceAtLeast(1), dh.roundToInt().coerceAtLeast(1)), filterQuality = FilterQuality.Medium)
+            }
+        }
         if (cropMode) {
             val c = EditGeometry.crop(img.width, img.height, edit)
             val l = ox + c.left * fit
@@ -819,10 +851,28 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
         Switch(item.slogan, { v -> vm.updateItem { it.copy(slogan = v) } },
             colors = SwitchDefaults.colors(checkedTrackColor = Pista.Red, checkedThumbColor = Color.White))
     }
-    if (edit.aspect != CropAspect.PORTRAIT) TextButton(
-        onClick = { vm.updateEdit(edit.copy(aspect = CropAspect.PORTRAIT, zoom = 1f, cx = 0.5f, cy = 0.5f)) },
-        contentPadding = PaddingValues(0.dp),
-    ) { Text("Usa il formato figurina 4:5", color = Pista.RedSoft, fontWeight = FontWeight.Bold) }
+    Text("CENTRA LA FOTO", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp)
+    Text("Pizzica la foto per ingrandirla e trascinala per centrarla nella cornice.", color = Pista.Mute, fontSize = 12.sp)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Zoom", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(52.dp))
+        RoundButton("−") { vm.updateEdit(edit.copy(zoom = (edit.zoom - 0.1f).coerceAtLeast(1f))) }
+        Slider(
+            value = edit.zoom, onValueChange = { vm.updateEdit(edit.copy(zoom = it)) }, valueRange = 1f..5f,
+            modifier = Modifier.weight(1f).height(36.dp),
+            colors = SliderDefaults.colors(thumbColor = Pista.Red, activeTrackColor = Pista.Red, inactiveTrackColor = Pista.Card),
+        )
+        RoundButton("+") { vm.updateEdit(edit.copy(zoom = (edit.zoom + 0.1f).coerceAtMost(5f))) }
+    }
+    Row {
+        TextButton(onClick = { vm.updateEdit(edit.copy(zoom = 1f, cx = 0.5f, cy = 0.5f)) }, contentPadding = PaddingValues(0.dp)) {
+            Text("Ricentra", color = Color.White)
+        }
+        Spacer(Modifier.weight(1f))
+        if (edit.aspect != CropAspect.PORTRAIT) TextButton(
+            onClick = { vm.updateEdit(edit.copy(aspect = CropAspect.PORTRAIT, zoom = 1f, cx = 0.5f, cy = 0.5f)) },
+            contentPadding = PaddingValues(0.dp),
+        ) { Text("Formato figurina 4:5", color = Pista.RedSoft, fontWeight = FontWeight.Bold) }
+    }
     Text("Campi vuoti = non compaiono. Il tuo logo resta se lo hai scelto in Logo (puoi mettere \"Nessuno\").",
         color = Pista.Mute, fontSize = 12.sp)
     if (many) TextButton(onClick = vm::applyLogoToAll, contentPadding = PaddingValues(0.dp)) {
