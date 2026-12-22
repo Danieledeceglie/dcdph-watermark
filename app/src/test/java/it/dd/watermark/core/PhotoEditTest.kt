@@ -151,4 +151,23 @@ class PhotoEditTest {
         pass.process(row, 0, 1, PixelPass.Blur(flat, 4, 1, w, 1), null, PixelPass.Blur(flat, 4, 1, w, 1))
         row.forEach { assertTrue(kotlin.math.abs((it and 0xFF) - 0x80) <= 2) }
     }
+
+    @Test fun fotoWowNonSpostaIContorniEPulisceIlPiatto() {
+        val w = 40; val h = 40
+        // Metà scura e metà chiara, con un po' di grana.
+        val px = IntArray(w * h) { i ->
+            val x = i % w; val v = (if (x < 20) 60 else 190) + (if ((i * 7) % 3 == 0) 3 else -3)
+            (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        val small = IntArray(10 * 10) { i -> val v = if (i % 10 < 5) 60 else 190; (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        val out = WowEnhancer(1f).processTile(px, w, h, 0, 0, w, h, WowEnhancer.base(small, 10, 10))
+        // Il bordo resta tra la colonna 19 e 20 (nessuna forma spostata): a sinistra scuro, a destra chiaro.
+        for (y in 5 until 35) {
+            assertTrue((out[y * w + 17] and 0xFF) < 128)
+            assertTrue((out[y * w + 22] and 0xFF) > 128)
+        }
+        // Grana nella zona piatta: non aumenta.
+        val flat = (5 until 35).map { out[it * w + 8] and 0xFF }
+        assertTrue(flat.max() - flat.min() <= 8)
+    }
 }

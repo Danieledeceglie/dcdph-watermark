@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import kotlin.math.min
 
 /** Applica geometria (rotazione, raddrizza, specchio, ritaglio, dimensione) e poi luce/colore/nitidezza. */
 object EditRenderer {
@@ -37,6 +38,52 @@ object EditRenderer {
 
     /** Luce, colore, nitidezza, definizione e vignettatura, a blocchi di righe per non occupare troppa memoria. */
     fun applyPixels(bmp: Bitmap, e: PhotoEdit) {
+        if (e.wow > 0f) applyWow(bmp, e.wow)
+        val rest = e.copy(wow = 0f)
+        if (!rest.hasPixelWork) return
+        applyBasic(bmp, rest)
+    }
+
+    /** Foto WOW a blocchi con margine (vedi [WowEnhancer]). */
+    fun applyWow(bmp: Bitmap, strength: Float) {
+        val w = bmp.width; val h = bmp.height
+        val sc = min(1f, 600f / min(w, h))
+        val sw = (w * sc).toInt().coerceAtLeast(8); val sh = (h * sc).toInt().coerceAtLeast(8)
+        val small = Bitmap.createScaledBitmap(bmp, sw, sh, true)
+        val spx = IntArray(sw * sh); small.getPixels(spx, 0, sw, 0, 0, sw, sh)
+        if (small !== bmp) small.recycle()
+        val base = WowEnhancer.base(spx, sw, sh)
+        val enh = WowEnhancer(strength)
+        val t = WowEnhancer.TILE; val m = WowEnhancer.MARGIN
+        // Il risultato va scritto dopo aver letto tutti i blocchi vicini: si lavora a strisce, tenendo la striscia sotto da leggere dall'originale.
+        val stripes = ArrayList<Pair<Int, IntArray>>()
+        var y = 0
+        while (y < h) {
+            val th = minOf(t, h - y)
+            val stripe = IntArray(w * th)
+            var x = 0
+            while (x < w) {
+                val tw = minOf(t, w - x)
+                val x0 = maxOf(0, x - m); val y0 = maxOf(0, y - m)
+                val x1 = minOf(w, x + tw + m); val y1 = minOf(h, y + th + m)
+                val bw = x1 - x0; val bh = y1 - y0
+                val px = IntArray(bw * bh); bmp.getPixels(px, 0, bw, x0, y0, bw, bh)
+                val out = enh.processTile(px, bw, bh, x0, y0, w, h, base)
+                for (j in 0 until th) System.arraycopy(out, (y - y0 + j) * bw + (x - x0), stripe, j * w + x, tw)
+                x += t
+            }
+            stripes += y to stripe
+            // Scrive le strisce che non servono più come margine a quella successiva.
+            while (stripes.size > 1) {
+                val (sy, sp) = stripes.removeAt(0)
+                bmp.setPixels(sp, 0, w, 0, sy, w, sp.size / w)
+            }
+            y += th
+            if (y >= h) stripes.forEach { (sy, sp) -> bmp.setPixels(sp, 0, w, 0, sy, w, sp.size / w) }
+        }
+    }
+
+    private fun applyBasic(bmp: Bitmap, e: PhotoEdit) {
         val w = bmp.width; val h = bmp.height
         // Nitidezza: sfocatura ~ 1/3 (raggio di pochi pixel sulla foto intera, proporzionato sull'anteprima).
         val fineDiv = if (maxOf(w, h) > 4500) 3 else 2

@@ -43,6 +43,8 @@ data class PhotoEdit(
     val sharpen: Float = 0f,
     val clarity: Float = 0f,
     val vignette: Float = 0f,
+    /** Foto WOW (0 = spento, 1 = pieno). */
+    val wow: Float = 0f,
     // Uscita
     val maxSide: Int = 0,
     val look: String = "",
@@ -50,7 +52,7 @@ data class PhotoEdit(
     val turns get() = ((quarterTurns % 4) + 4) % 4
     val hasTone get() = exposure != 0f || contrast != 0f || highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f
     val hasColor get() = saturation != 0f || warmth != 0f || tint != 0f || contrast != 0f
-    val hasPixelWork get() = hasTone || hasColor || sharpen != 0f || clarity != 0f || vignette != 0f
+    val hasPixelWork get() = wow > 0f || hasTone || hasColor || sharpen != 0f || clarity != 0f || vignette != 0f
     val hasGeometry get() = turns != 0 || flip || straighten != 0f || aspect != CropAspect.ORIGINAL || zoom != 1f
     val isIdentity get() = !hasGeometry && !hasPixelWork && maxSide == 0
 
@@ -58,7 +60,7 @@ data class PhotoEdit(
     fun withLookOf(o: PhotoEdit) = copy(
         exposure = o.exposure, contrast = o.contrast, highlights = o.highlights, shadows = o.shadows, whites = o.whites,
         blacks = o.blacks, saturation = o.saturation, warmth = o.warmth, tint = o.tint, sharpen = o.sharpen,
-        clarity = o.clarity, vignette = o.vignette, look = o.look,
+        clarity = o.clarity, vignette = o.vignette, wow = o.wow, look = o.look,
     )
 
     /** Tutto tranne la posizione del ritaglio. */

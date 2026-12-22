@@ -448,7 +448,23 @@ private fun PistaChip(label: String, selected: Boolean, dot: Boolean = false, on
 
 @Composable
 private fun AutoPanel(e: PhotoEdit, base: Bitmap?, onEdit: (PhotoEdit) -> Unit) {
+    // Foto WOW: nitidezza pulita, profondità, luce e colori; volti e forme restano identici.
     Button(
+        onClick = { onEdit(e.copy(wow = if (e.wow > 0f) 0f else 1f)) },
+        modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = if (e.wow > 0f) Pista.Live else Pista.Red, contentColor = Color.White),
+    ) {
+        Icon(Icons.Rounded.AutoAwesome, null)
+        Spacer(Modifier.width(8.dp))
+        Text(if (e.wow > 0f) "FOTO WOW ATTIVA ✓" else "FOTO WOW", fontWeight = FontWeight.Black, letterSpacing = 1.sp, fontSize = 16.sp)
+    }
+    if (e.wow > 0f) ChipsRow {
+        listOf("Naturale" to 0.55f, "Wow" to 1f).forEach { (label, v) -> PistaChip(label, abs(e.wow - v) < 0.01f) { onEdit(e.copy(wow = v)) } }
+    }
+    Text("Più nitida senza grana, più profondità, ombre e luci bilanciate, colori vivi. Volti e forme restano identici.",
+        color = Pista.Mute, fontSize = 12.sp)
+    Text("ALTRO", color = Color.White, fontWeight = FontWeight.Black, fontSize = 13.sp, letterSpacing = 1.sp)
+    OutlinedButton(
         enabled = base != null,
         onClick = {
             val b = base ?: return@Button
