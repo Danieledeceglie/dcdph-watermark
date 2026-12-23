@@ -3,6 +3,9 @@ package it.dd.watermark.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import it.dd.watermark.publish.SiteApi
+import it.dd.watermark.publish.SiteOverview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,21 +59,21 @@ import java.time.LocalDate
 
 private const val DEFAULT_SITE = "https://www.danieledeceglie.it"
 
-private fun siteBase(ui: UiState) = ui.site.url.trim().ifBlank { DEFAULT_SITE }
+internal fun siteBase(ui: UiState) = ui.site.url.trim().ifBlank { DEFAULT_SITE }
     .let { if (it.startsWith("http")) it else "https://$it" }.trimEnd('/')
 
-private fun open(ctx: Context, url: String) = runCatching {
+internal fun open(ctx: Context, url: String) = runCatching {
     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** Testo da mandare agli atleti: link della galleria (+ password se la conosciamo). */
-private fun inviteText(e: SiteEvent, password: String?) = buildString {
+internal fun inviteText(e: SiteEvent, password: String?) = buildString {
     append("📸 Le foto di ").append(e.title).append(" sono online!\n").append(e.page)
     if (!password.isNullOrBlank()) append("\nPassword: ").append(password)
     append("\nRegistrati con il tuo nome e il tuo pettorale per trovare subito le tue foto.")
 }
 
-private fun shareText(ctx: Context, text: String) {
+internal fun shareText(ctx: Context, text: String) {
     val base = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     val wa = WhatsAppShare.installedPackage(ctx)
     val intent = if (wa != null) Intent.createChooser(base, "Invia l'invito") else Intent.createChooser(base, "Condividi")
@@ -83,7 +86,19 @@ internal fun SiteTab(vm: MainViewModel, ui: UiState, navigate: (Tab) -> Unit) {
     val ctx = LocalContext.current
     var creating by remember { mutableStateOf(false) }
     var created by remember { mutableStateOf<NewGallery?>(null) }
-    LaunchedEffect(ui.site.configured) { if (ui.site.configured) vm.loadSiteEvents() }
+    var page by remember { mutableStateOf<SitePage?>(null) }
+    var overview by remember { mutableStateOf<SiteOverview?>(null) }
+    LaunchedEffect(ui.site.configured, page) {
+        if (ui.site.configured && page == null) {
+            vm.loadSiteEvents()
+            SiteApi.overview(ctx).onSuccess { overview = it }.onFailure { vm.toast("Sito: ${it.message}") }
+        }
+    }
+    page?.let { current ->
+        BackHandler { page = current.parent }
+        SitePageView(vm, ui, current) { page = it }
+        return
+    }
 
     if (creating) NewGalleryDialog(vm, onDismiss = { creating = false }) { g -> creating = false; created = g }
     created?.let { g -> CreatedDialog(g) { created = null } }
@@ -129,42 +144,9 @@ internal fun SiteTab(vm: MainViewModel, ui: UiState, navigate: (Tab) -> Unit) {
             return@Column
         }
 
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("GALLERIE EVENTO", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
-            IconButton(onClick = { vm.loadSiteEvents() }) { Icon(Icons.Rounded.Refresh, contentDescription = "Aggiorna") }
-        }
-        if (ui.siteEvents.isEmpty()) Text("Nessuna galleria ancora: creane una con NUOVA GALLERIA.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ui.siteEvents.forEach { e -> EventRow(e, base = siteBase(ui)) }
+        SiteDashboard(overview) { page = it }
     }
 }
-
-@Composable
-private fun EventRow(e: SiteEvent, base: String) {
-    val ctx = LocalContext.current
-    val page = e.page.ifBlank { "$base/evento.php?slug=${Uri.encode(e.slug)}" }
-    val ev = e.copy(page = page)
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(e.title.uppercase(), fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleMedium)
-        Text(listOfNotNull(e.date.takeIf { it.isNotBlank() }?.let(::itDate), "${e.photos} foto").joinToString(" · "),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { open(ctx, page) }, shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Apri")
-            }
-            OutlinedButton(onClick = { shareText(ctx, inviteText(ev, null)) }, shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Invia link")
-            }
-        }
-    }
-}
-
-private fun itDate(iso: String) = runCatching {
-    val d = LocalDate.parse(iso.take(10)); "%02d/%02d/%d".format(d.dayOfMonth, d.monthValue, d.year)
-}.getOrDefault(iso)
 
 @Composable
 private fun NewGalleryDialog(vm: MainViewModel, onDismiss: () -> Unit, onCreated: (NewGallery) -> Unit) {

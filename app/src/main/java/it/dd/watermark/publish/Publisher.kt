@@ -31,7 +31,7 @@ data class NewGallery(val event: SiteEvent, val password: String)
 
 /** Pubblicazione su danieledeceglie.it (Portfolio ed eventi) e copia su Aruba Drive (WebDAV). */
 object Publisher {
-    private val client = OkHttpClient.Builder()
+    internal val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(5, TimeUnit.MINUTES)
         .readTimeout(2, TimeUnit.MINUTES)
@@ -40,7 +40,7 @@ object Publisher {
 
     // ---------------------------------------------------------------- Sito danieledeceglie.it (api/dcd-app.php)
 
-    private fun api(p: Prefs, action: String) =
+    internal fun api(p: Prefs, action: String) =
         (Endpoints.siteApi(p.siteUrl) ?: error("indirizzo del sito mancante")) + "?action=$action"
 
     suspend fun pingSite(ctx: Context): Result<String> = withContext(Dispatchers.IO) {
@@ -130,7 +130,7 @@ object Publisher {
         bmp.recycle()
     }
 
-    private fun parse(text: String?, code: Int): JSONObject {
+    internal fun parse(text: String?, code: Int): JSONObject {
         val json = runCatching { JSONObject(text ?: "") }.getOrNull()
             ?: error(when (code) {
                 404 -> "api/dcd-app.php non trovato: caricalo sul sito"
