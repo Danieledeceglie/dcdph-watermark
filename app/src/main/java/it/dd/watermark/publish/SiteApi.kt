@@ -29,7 +29,7 @@ data class SiteRequest(
     val photos: Int, val date: String, val read: Boolean, val phone: String = "",
 )
 
-data class SiteAthlete(val name: String, val bib: String, val club: String, val race: String, val email: String, val event: String, val date: String)
+data class SiteAthlete(val name: String, val bib: String, val club: String, val race: String, val email: String, val event: String, val date: String, val phone: String = "")
 
 /** Gestione del sito dall'app (api/dcd-app.php, API 2). Tutte le chiamate usano il token di collegamento. */
 object SiteApi {
@@ -135,7 +135,7 @@ object SiteApi {
         (0 until a.length()).map { i ->
             a.getJSONObject(i).let { o ->
                 SiteAthlete(o.optString("name"), o.optString("bib"), o.optString("club"), o.optString("race"),
-                    o.optString("email"), o.optString("event"), o.optString("date"))
+                    o.optString("email"), o.optString("event"), o.optString("date"), o.optString("phone"))
             }
         }
     }

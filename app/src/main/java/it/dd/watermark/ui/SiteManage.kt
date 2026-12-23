@@ -354,7 +354,7 @@ private fun GalleryPage(vm: MainViewModel, ui: UiState, slug: String, go: (SiteP
 private fun AthleteRow(a: SiteAthlete) {
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(listOf(a.name, a.bib.takeIf { it.isNotBlank() }?.let { "#$it" }).filterNotNull().joinToString(" · "), fontWeight = FontWeight.Bold)
-        Text(listOf(a.club, a.race, a.email).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp,
+        Text(listOf(a.club, a.race, a.email, a.phone).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
