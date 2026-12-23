@@ -149,7 +149,7 @@ internal fun SiteTab(vm: MainViewModel, ui: UiState, navigate: (Tab) -> Unit) {
 }
 
 @Composable
-private fun NewGalleryDialog(vm: MainViewModel, onDismiss: () -> Unit, onCreated: (NewGallery) -> Unit) {
+internal fun NewGalleryDialog(vm: MainViewModel, onDismiss: () -> Unit, onCreated: (NewGallery) -> Unit) {
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now().toString()) }
