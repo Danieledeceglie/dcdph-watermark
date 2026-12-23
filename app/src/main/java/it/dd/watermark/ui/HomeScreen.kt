@@ -169,7 +169,7 @@ internal fun HomeTab(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        HeroPista(ui, engine, canEnable, onSettings = { navigate(Tab.SETTINGS) }) { enable ->
+        HeroPista(ui, engine, canEnable) { enable ->
             when {
                 enable && !canEnable -> vm.restartOnboarding()
                 !vm.setMonitoring(enable) -> vm.toast("Android ha impedito l'avvio del servizio: riprova")
@@ -224,7 +224,7 @@ private fun Kicker(text: String) = Text(text.uppercase(), style = MaterialTheme.
 
 /** Copertina della Home: l'ultima foto con il logo a tutto schermo, stato del servizio e interruttore. */
 @Composable
-private fun HeroPista(ui: UiState, engine: EngineState, canEnable: Boolean, onSettings: () -> Unit, onToggle: (Boolean) -> Unit) {
+private fun HeroPista(ui: UiState, engine: EngineState, canEnable: Boolean, onToggle: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val active = ui.monitoring
     val count by animateIntAsState(ui.processedCount, tween(900, easing = FastOutSlowInEasing), label = "conteggio")
@@ -260,9 +260,6 @@ private fun HeroPista(ui: UiState, engine: EngineState, canEnable: Boolean, onSe
                 Spacer(Modifier.width(6.dp))
                 Text("DCD WATERMARK", color = Color.White, fontWeight = FontWeight.Black, letterSpacing = 2.sp, fontSize = 15.sp,
                     modifier = Modifier.weight(1f))
-                IconButton(onClick = onSettings, modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f))) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Impostazioni", tint = Color.White)
-                }
             }
             Spacer(Modifier.height(96.dp))
             Row(verticalAlignment = Alignment.CenterVertically,
