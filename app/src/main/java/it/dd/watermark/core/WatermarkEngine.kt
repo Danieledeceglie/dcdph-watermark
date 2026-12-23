@@ -117,7 +117,10 @@ object WatermarkEngine {
                 logo?.recycle()
             }
             when (r) {
-                is ProcessResult.Success -> store.markDone(key, r.output.toString(), r.note)
+                is ProcessResult.Success -> {
+                    store.markDone(key, r.output.toString(), r.note)
+                    runCatching { it.dd.watermark.media.GalleryTidy.trashPrevious(ctx, key, r.output, r.width, r.height) }
+                }
                 is ProcessResult.Skipped -> store.markDone(key, "", r.reason)
                 is ProcessResult.Failure -> store.markFailed(key, r.message)
             }

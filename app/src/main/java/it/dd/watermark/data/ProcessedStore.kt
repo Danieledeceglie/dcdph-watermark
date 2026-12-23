@@ -167,10 +167,30 @@ class ProcessedStore private constructor(ctx: Context) :
         return out
     }
 
+    /** Foto originale (chiave stabile) di ogni copia elaborata, per riconoscere i doppioni. */
+    fun sourcesByOutput(): Map<String, String> {
+        val out = HashMap<String, String>()
+        readableDatabase.query(T, arrayOf("source_key", "output_uri"), "status=? AND output_uri IS NOT NULL AND output_uri<>''",
+            arrayOf(DONE.toString()), null, null, null).use { c ->
+            while (c.moveToNext()) out[c.getString(1)] = baseKey(c.getString(0))
+        }
+        return out
+    }
+
+    /** Tutte le copie già create dalla stessa foto (automatico ed Elabora). */
+    fun outputsForSource(sourceKey: String): List<String> {
+        val base = baseKey(sourceKey)
+        return sourcesByOutput().filterValues { it == base }.keys.toList()
+    }
+
     @Synchronized
     fun clear() { writableDatabase.delete(T, null, null) }
 
     companion object {
+        /** "edit:<chiave>:<istante>" → "<chiave>"; le chiavi dell'automatico restano invariate. */
+        fun baseKey(key: String): String =
+            if (key.startsWith("edit:")) key.removePrefix("edit:").substringBeforeLast(':') else key
+
         private const val T = "processed"
         const val IN_PROGRESS = 0
         const val DONE = 1

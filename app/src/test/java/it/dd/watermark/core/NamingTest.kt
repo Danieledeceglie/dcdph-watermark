@@ -41,7 +41,11 @@ class NamingTest {
         assertEquals("A B", Naming.sanitizeAlbum("A:*?  B"))
         assertEquals(Naming.DEFAULT_ALBUM, Naming.sanitizeAlbum("  /// "))
         assertEquals(Naming.DEFAULT_ALBUM, Naming.sanitizeAlbum(null))
-        assertEquals("DCIM/Viaggi 2026/", Naming.relativePathFor("Viaggi 2026"))
+        assertEquals("Pictures/DCD Watermark/Viaggi 2026/", Naming.relativePathFor("Viaggi 2026"))
+        assertEquals("Pictures/DCD Watermark/", Naming.relativePathFor("DCD Watermark"))
+        assertEquals("Viaggi 2026", Naming.albumOf("Pictures/DCD Watermark/Viaggi 2026/"))
+        assertEquals("4 awards", Naming.albumOf("DCIM/4 awards/"))
+        assertTrue(Naming.isOwnOutput("Pictures/DCD Watermark/4 awards/", emptyList()))
     }
 
     @Test fun sourceKey_isStableAndDistinct() {

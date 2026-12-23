@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -477,13 +478,19 @@ private fun FigurineBanner(onClick: () -> Unit) {
 internal fun MoreTab(ui: UiState, perm: Int, onNewPhotos: () -> Unit, onFigurine: () -> Unit = {}, navigate: (Tab) -> Unit) {
     val ctx = LocalContext.current
     val batteryOk = remember(perm) { SystemHelpers.ignoringBatteryOptimizations(ctx) }
+    var tidy by remember { mutableStateOf(false) }
+    if (tidy) TidyDialog(onDone = { msg ->
+        tidy = false
+        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+    }, onDismiss = { tidy = false })
     val groups = listOf(
         "Foto" to listOf(
             HomeAction(null, "Elabora", "Seleziona foto, modifica, tagga e salva", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
             HomeAction(null, "Figurine", "Paolo Sasso · Exprivia DAI Optical", Icons.Rounded.Style, onClick = onFigurine),
             HomeAction(Tab.BATCH, "Elabora album interi", "Logo su tutte le foto di un album", Icons.Rounded.Collections),
+            HomeAction(null, "Riordina la galleria", "Originali separati, doppioni nel cestino", Icons.Rounded.CleaningServices) { tidy = true },
             HomeAction(Tab.HISTORY, "Storico", "${ui.processedCount} foto elaborate", Icons.Rounded.History),
-            HomeAction(null, "Apri la Galleria del telefono", "Album \"${ui.outputAlbum}\"", Icons.Rounded.PhotoLibrary) {
+            HomeAction(null, "Apri la Galleria del telefono", "Elaborate in Pictures › DCD Watermark", Icons.Rounded.PhotoLibrary) {
                 runCatching {
                     ctx.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

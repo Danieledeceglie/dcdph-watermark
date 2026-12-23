@@ -72,7 +72,7 @@ class Prefs(context: Context) {
         get() = it.dd.watermark.core.TagLists.decode(sp.getString("tag_lists", null))
         set(v) = sp.edit().putString("tag_lists", v.encode()).apply()
 
-    /** Album (cartella in DCIM) in cui salvare le copie con il logo. */
+    /** Album (cartella in Pictures/DCD Watermark) in cui salvare le copie con il logo. */
     var outputAlbum: String
         get() = Naming.sanitizeAlbum(sp.getString("output_album", null))
         set(v) {

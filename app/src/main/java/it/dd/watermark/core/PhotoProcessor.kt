@@ -70,7 +70,7 @@ class PhotoProcessor(private val ctx: Context) {
                 if (src.dateTaken > 0) put(MediaStore.Images.Media.DATE_TAKEN, src.dateTaken)
             }
             val out = resolver.insert(MediaRepository.collection, values)
-                ?: return ProcessResult.Failure("Impossibile creare il file in DCIM/$album")
+                ?: return ProcessResult.Failure("Impossibile creare il file in ${Naming.relativePathFor(album)}")
             try {
                 resolver.openOutputStream(out)!!.use { os ->
                     val fmt = if (outMime == "image/png") Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG

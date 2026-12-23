@@ -315,7 +315,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(outputAlbum = prefs.outputAlbum, autoUpdate = prefs.autoUpdate,
             site = SiteSettings(prefs.siteUrl, prefs.siteToken, prefs.siteMaxSide),
             drive = DriveSettings(prefs.driveUrl, prefs.driveUser, prefs.drivePass, prefs.driveFolder)) }
-        toast("Le nuove copie andranno nell'album \"${prefs.outputAlbum}\" (DCIM/${prefs.outputAlbum})")
+        toast("Le nuove copie andranno nell'album \"${prefs.outputAlbum}\" (${it.dd.watermark.core.Naming.relativePathFor(prefs.outputAlbum).trimEnd('/')})")
         refreshAlbums()
     }
 

@@ -734,7 +734,7 @@ private fun StepRow(label: String, ok: Boolean?, onOpen: () -> Unit) {
 private fun OutputAlbumSection(current: String, onSave: (String) -> Unit) {
     var text by rememberSaveable(current) { mutableStateOf(current) }
     Section("Album di destinazione",
-        "Le copie con il logo vengono salvate in DCIM/$current e compaiono nella Galleria come album \"$current\". " +
+        "Le copie con il logo vengono salvate in ${it.dd.watermark.core.Naming.relativePathFor(current).trimEnd('/')}, separate dagli originali, e compaiono nella Galleria come album \"$current\". " +
             "L'album viene creato con la prima foto elaborata.") {
         OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true,
             label = { Text("Nome album") }, modifier = Modifier.fillMaxWidth())
