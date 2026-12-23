@@ -118,6 +118,18 @@ object SiteApi {
 
     suspend fun markRead(ctx: Context, id: String) = runCatching { post(ctx, "request_read", mapOf("id" to id)); Unit }
 
+    /** Nuovo link di download per una richiesta; con [email] lo rimanda anche via email. Ritorna (url, email inviata?). */
+    suspend fun requestLink(ctx: Context, id: String, email: Boolean) = runCatching {
+        val j = post(ctx, "request_link", mapOf("id" to id, "email" to if (email) "1" else "0"))
+        j.getString("url") to (if (j.isNull("email_sent")) null else j.optBoolean("email_sent")) 
+    }
+
+    /** Manda un'email di prova all'indirizzo del sito. Ritorna (inviata?, destinatario). */
+    suspend fun mailTest(ctx: Context) = runCatching {
+        val j = post(ctx, "mail_test", emptyMap())
+        j.optBoolean("sent") to j.optString("to")
+    }
+
     suspend fun athletes(ctx: Context, slug: String? = null) = runCatching {
         val a = get(ctx, "athletes", if (slug.isNullOrBlank()) "" else "&slug=" + Uri.encode(slug)).getJSONArray("athletes")
         (0 until a.length()).map { i ->

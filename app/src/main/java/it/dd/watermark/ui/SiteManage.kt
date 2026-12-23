@@ -477,8 +477,15 @@ private fun RequestsPage(vm: MainViewModel) {
         FilterChip(tab == 1, { tab = 1 }, label = { Text("Atleti (${athletes?.size ?: 0})") })
     }
     if (tab == 0) {
-        Text("Quando qualcuno chiede gli originali, il sito gli manda già in automatico il link per scaricarli.",
+        Text("Quando qualcuno chiede gli originali, il sito prova a mandargli il link via email. Per essere sicuro che arrivi, usa «Invia link» (WhatsApp, SMS…).",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = {
+            cs.launch {
+                SiteApi.mailTest(ctx).onSuccess { (ok, to) ->
+                    vm.toast(if (ok) "Email di prova inviata a $to: controlla la posta (anche lo spam)" else "Il server non riesce a inviare email: usa «Invia link»")
+                }.onFailure { vm.toast(it.message ?: "Errore") }
+            }
+        }) { Text("Prova invio email del sito") }
         val r = requests ?: return Loading()
         if (r.isEmpty()) Empty("Nessuna richiesta.")
         r.forEach { q ->
@@ -489,8 +496,33 @@ private fun RequestsPage(vm: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(q.name.ifBlank { q.email }, fontWeight = FontWeight.Black)
+                if (q.email.isNotBlank()) Text(q.email, fontSize = 13.sp, color = Pista.Red)
                 Text("${q.photos} foto · ${q.event} · ${itDateShort(q.date)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (q.message.isNotBlank()) Text(q.message, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        cs.launch {
+                            SiteApi.requestLink(ctx, q.id, email = false).onSuccess { (url, _) ->
+                                val first = q.name.trim().split(" ").firstOrNull().orEmpty()
+                                val text = "Ciao${if (first.isNotBlank()) " $first" else ""}! Ecco le tue foto in alta qualità (${q.photos}): $url\nIl link scade tra 7 giorni. — Daniele de Ceglie"
+                                runCatching {
+                                    ctx.startActivity(Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
+                                        "Invia il link a ${q.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }
+                            }.onFailure { vm.toast(it.message ?: "Errore") }
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White)) {
+                        Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Invia link")
+                    }
+                    if (q.email.isNotBlank()) OutlinedButton(onClick = {
+                        cs.launch {
+                            SiteApi.requestLink(ctx, q.id, email = true).onSuccess { (_, sent) ->
+                                vm.toast(if (sent == true) "Email rimandata a ${q.email}" else "Il server non è riuscito a mandare l'email: usa «Invia link»")
+                            }.onFailure { vm.toast(it.message ?: "Errore") }
+                        }
+                    }) { Text("Rimanda email") }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (q.email.isNotBlank()) OutlinedButton(onClick = {
                         runCatching {
