@@ -61,7 +61,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -85,6 +84,13 @@ import it.dd.watermark.publish.SiteGallery
 import it.dd.watermark.publish.SiteOverview
 import it.dd.watermark.publish.SitePhoto
 import it.dd.watermark.publish.SiteRequest
+import it.dd.watermark.publish.SiteStats
+import it.dd.watermark.publish.stats
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
 import kotlinx.coroutines.launch
 
 /** Pagine della gestione sito dall'app. */
@@ -95,18 +101,37 @@ internal sealed class SitePage(val title: String) {
     data class Gallery(val slug: String) : SitePage("Galleria") { override val parent get() = Galleries }
     data class Photos(val scope: String, val from: SitePage? = null) : SitePage("Foto") { override val parent get() = from }
     data object Requests : SitePage("Richieste e atleti")
-    data object Texts : SitePage("Testi e contatti")
+    data object Texts : SitePage("Testi e social")
+    data object Stats : SitePage("Visite")
 }
 
 // ------------------------------------------------------------------ Cruscotto
 
 @Composable
 internal fun SiteDashboard(o: SiteOverview?, open: (SitePage) -> Unit) {
+    val ctx = LocalContext.current
+    var stats by remember { mutableStateOf<SiteStats?>(null) }
+    LaunchedEffect(o) { if (o != null) stats = SiteApi.stats(ctx, 30).getOrNull() }
+    // Visite: oggi e ultimi 30 giorni
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable { open(SitePage.Stats) }.padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.BarChart, null, tint = Pista.Red)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("VISITE", fontWeight = FontWeight.Black)
+            Text(stats?.let { "Oggi ${it.todayVisitors} persone · 30 giorni ${it.monthVisitors} persone, ${it.monthViews} pagine" } ?: "…",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        stats?.let { s -> MiniBars(s.days.takeLast(14).map { it.visitors }, Modifier.width(84.dp).height(36.dp)) }
+    }
     val tiles = listOf(
         Triple(SitePage.Galleries, Icons.Rounded.Collections, o?.let { "${it.galleries} gallerie" } ?: "Crea, modifica, nascondi"),
         Triple(SitePage.Photos(SiteApi.PORTFOLIO), Icons.Rounded.PhotoLibrary, o?.let { "${it.photos} in gallerie · ${it.portfolio} portfolio" } ?: "Pubblica ed elimina"),
         Triple(SitePage.Requests, Icons.Rounded.Group, o?.let { if (it.requestsUnread > 0) "${it.requestsUnread} da leggere · ${it.athletes} atleti" else "${it.athletes} atleti iscritti" } ?: "Originali e iscritti"),
-        Triple(SitePage.Texts, Icons.Rounded.TextFields, o?.let { if (it.paypal.isBlank()) "PayPal non impostato" else "PayPal attivo" } ?: "Home, chi sono, contatti"),
+        Triple(SitePage.Texts, Icons.Rounded.TextFields, o?.let { if (it.paypal.isBlank()) "Social · PayPal non impostato" else "Social · PayPal attivo" } ?: "Home, contatti, social"),
     )
     Text("GESTISCI IL SITO", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 4.dp))
     tiles.chunked(2).forEach { row ->
@@ -150,6 +175,7 @@ internal fun SitePageView(vm: MainViewModel, ui: UiState, page: SitePage, go: (S
             is SitePage.Photos -> PhotosPage(vm, page.scope, go)
             SitePage.Requests -> RequestsPage(vm)
             SitePage.Texts -> TextsPage(vm, ui)
+            SitePage.Stats -> StatsPage(vm)
         }
     }
 }
@@ -166,7 +192,8 @@ private fun Empty(text: String) = Text(text, color = MaterialTheme.colorScheme.o
 @Composable
 internal fun RemoteThumb(scope: String, file: String, modifier: Modifier, size: Int = 360) {
     val ctx = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, scope, file, size) { value = SiteApi.thumb(ctx, scope, file, size) }
+    var bmp by remember(scope, file, size) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(scope, file, size) { bmp = SiteApi.thumb(ctx, scope, file, size) }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
         bmp?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
@@ -491,7 +518,8 @@ private fun RequestsPage(vm: MainViewModel) {
 private val TEXT_GROUPS = listOf(
     "Home" to listOf("home_kicker" to "Riga sopra il titolo", "home_title" to "Titolo (bianco)", "home_title_red" to "Titolo (rosso)", "home_lede" to "Presentazione"),
     "Chi sono" to listOf("about_lede" to "Presentazione", "about_how" to "Come mi muovo", "about_what" to "Cosa fotografo (una voce per riga)", "about_nonprofit" to "Senza scopo di lucro"),
-    "Contatti" to listOf("contact_lede" to "Frase della pagina Contatti", "email" to "Email", "phone" to "Telefono / WhatsApp", "instagram" to "Instagram (@nome o link)"),
+    "Contatti" to listOf("contact_lede" to "Frase della pagina Contatti", "email" to "Email", "phone" to "Telefono / WhatsApp"),
+    "Social" to listOf("instagram" to "Instagram (@nome o link)", "facebook" to "Facebook (nome pagina o link)", "tiktok" to "TikTok (@nome o link)"),
     "Supportami" to listOf("paypal" to "Link PayPal.me (vuoto = pulsante nascosto)"),
     "Piè di pagina" to listOf("disclaimer" to "Nota in fondo al sito"),
 )
@@ -516,7 +544,7 @@ private fun TextsPage(vm: MainViewModel, ui: UiState) {
                     values[key].orEmpty(), { values[key] = it }, label = { Text(label) },
                     singleLine = !multi, minLines = if (multi) 2 else 1, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = when (key) {
-                        "email" -> KeyboardType.Email; "phone" -> KeyboardType.Phone; "paypal", "instagram" -> KeyboardType.Uri; else -> KeyboardType.Text
+                        "email" -> KeyboardType.Email; "phone" -> KeyboardType.Phone; "paypal", "instagram", "facebook", "tiktok" -> KeyboardType.Uri; else -> KeyboardType.Text
                     }),
                 )
             }
@@ -540,4 +568,73 @@ private fun TextsPage(vm: MainViewModel, ui: UiState) {
         TextButton(onClick = { open(ctx, siteBase(ui)) }) { Text("Vedi il sito") }
     }
     Text("Lascia un campo vuoto per tornare al testo predefinito.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+// ------------------------------------------------------------------ Visite
+
+@Composable
+private fun MiniBars(values: List<Int>, modifier: Modifier, color: Color = Pista.Red) {
+    val max = (values.maxOrNull() ?: 0).coerceAtLeast(1)
+    val bg = MaterialTheme.colorScheme.surfaceContainerHighest
+    Canvas(modifier) {
+        if (values.isEmpty()) return@Canvas
+        val gap = 3f
+        val w = (size.width - gap * (values.size - 1)) / values.size
+        values.forEachIndexed { i, v ->
+            val h = (size.height * v / max).coerceAtLeast(3f)
+            drawRoundRect(if (v == 0) bg else color, Offset(i * (w + gap), size.height - h), Size(w, h), CornerRadius(3f, 3f))
+        }
+    }
+}
+
+private fun pageLabel(p: String) = when {
+    p == "home" -> "Home"
+    p == "eventi" -> "Eventi"
+    p == "trova" -> "Trova le tue foto"
+    p == "chi-sono" -> "Chi sono"
+    p == "contatti" -> "Contatti"
+    p == "portfolio" -> "Portfolio"
+    p == "privacy" -> "Privacy"
+    p.startsWith("evento:") -> "Galleria " + p.removePrefix("evento:").replace('-', ' ')
+    else -> p
+}
+
+@Composable
+private fun StatsPage(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    var days by remember { mutableIntStateOf(30) }
+    var s by remember { mutableStateOf<SiteStats?>(null) }
+    LaunchedEffect(days) { s = null; SiteApi.stats(ctx, days).onSuccess { s = it }.onFailure { vm.toast(it.message ?: "Errore") } }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(7, 30, 90).forEach { d -> FilterChip(days == d, { days = d }, label = { Text("$d giorni") }) }
+    }
+    val st = s ?: return Loading()
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf("OGGI" to st.todayVisitors, "7 GIORNI" to st.weekVisitors, "${days} GIORNI" to st.days.sumOf { it.visitors }).forEach { (l, v) ->
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow).padding(12.dp)) {
+                Text("$v", fontWeight = FontWeight.Black, fontSize = 28.sp)
+                Text(l, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    Section("Persone al giorno", "Visitatori unici; ${st.days.sumOf { it.views }} pagine viste in totale") {
+        MiniBars(st.days.map { it.visitors }, Modifier.fillMaxWidth().height(120.dp))
+        Row {
+            Text(itDateShort(st.days.firstOrNull()?.date ?: ""), fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text("oggi", fontSize = 11.sp)
+        }
+    }
+    val appViews = st.days.sumOf { it.app }
+    if (appViews > 0) Text("$appViews visite dalla web app installata sul telefono.", fontSize = 13.sp)
+    Section("Pagine più viste") {
+        if (st.top.isEmpty()) Empty("Ancora nessun dato.")
+        st.top.forEach { (p, n) ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(pageLabel(p), modifier = Modifier.weight(1f), maxLines = 1)
+                Text("$n", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+    Text("Conteggio anonimo senza cookie: bot esclusi, le tue visite da admin non contano.",
+        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -128,6 +128,8 @@ object SiteApi {
         }
     }
 
+    internal suspend fun statsJson(ctx: Context, days: Int): JSONObject = get(ctx, "stats", "&days=$days")
+
     /** Testi del sito + link PayPal (chiave "paypal"). */
     suspend fun texts(ctx: Context) = runCatching {
         val j = get(ctx, "texts")
@@ -140,4 +142,24 @@ object SiteApi {
         val t = j.getJSONObject("texts")
         t.keys().asSequence().associateWith { t.optString(it) } + ("paypal" to j.optString("paypal"))
     }
+}
+
+data class SiteDay(val date: String, val views: Int, val visitors: Int, val app: Int)
+
+data class SiteStats(
+    val todayViews: Int, val todayVisitors: Int, val weekViews: Int, val weekVisitors: Int,
+    val monthViews: Int, val monthVisitors: Int, val monthApp: Int, val days: List<SiteDay>, val top: List<Pair<String, Int>>,
+)
+
+/** Visite del sito (conteggio anonimo, senza cookie). */
+suspend fun SiteApi.stats(ctx: Context, days: Int = 30): Result<SiteStats> = runCatching {
+    val j = statsJson(ctx, days)
+    val t = j.getJSONObject("today"); val w = j.getJSONObject("week"); val m = j.getJSONObject("month")
+    val d = j.getJSONArray("days"); val top = j.getJSONArray("top")
+    SiteStats(
+        t.optInt("views"), t.optInt("visitors"), w.optInt("views"), w.optInt("visitors"),
+        m.optInt("views"), m.optInt("visitors"), m.optInt("app"),
+        (0 until d.length()).map { i -> d.getJSONObject(i).let { SiteDay(it.optString("date"), it.optInt("views"), it.optInt("visitors"), it.optInt("app")) } },
+        (0 until top.length()).map { i -> top.getJSONObject(i).let { it.optString("page") to it.optInt("views") } },
+    )
 }
