@@ -497,6 +497,7 @@ private fun RequestsPage(vm: MainViewModel) {
             ) {
                 Text(q.name.ifBlank { q.email }, fontWeight = FontWeight.Black)
                 if (q.email.isNotBlank()) Text(q.email, fontSize = 13.sp, color = Pista.Red)
+                if (q.phone.isNotBlank()) Text("WhatsApp ${q.phone}", fontSize = 13.sp, color = Pista.Red)
                 Text("${q.photos} foto · ${q.event} · ${itDateShort(q.date)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (q.message.isNotBlank()) Text(q.message, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -505,7 +506,11 @@ private fun RequestsPage(vm: MainViewModel) {
                             SiteApi.requestLink(ctx, q.id, email = false).onSuccess { (url, _) ->
                                 val first = q.name.trim().split(" ").firstOrNull().orEmpty()
                                 val text = "Ciao${if (first.isNotBlank()) " $first" else ""}! Ecco le tue foto in alta qualità (${q.photos}): $url\nIl link scade tra 7 giorni. — Daniele de Ceglie"
-                                runCatching {
+                                val digits = q.phone.filter { it.isDigit() }
+                                if (digits.length >= 10) runCatching {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                                        Uri.parse("https://wa.me/$digits?text=" + Uri.encode(text))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                } else runCatching {
                                     ctx.startActivity(Intent.createChooser(
                                         Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
                                         "Invia il link a ${q.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

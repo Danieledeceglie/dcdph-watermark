@@ -26,7 +26,7 @@ data class SitePhoto(val file: String, val tags: String)
 
 data class SiteRequest(
     val id: String, val name: String, val email: String, val message: String, val event: String,
-    val photos: Int, val date: String, val read: Boolean,
+    val photos: Int, val date: String, val read: Boolean, val phone: String = "",
 )
 
 data class SiteAthlete(val name: String, val bib: String, val club: String, val race: String, val email: String, val event: String, val date: String)
@@ -111,7 +111,7 @@ object SiteApi {
         (0 until a.length()).map { i ->
             a.getJSONObject(i).let { o ->
                 SiteRequest(o.optString("id"), o.optString("name"), o.optString("email"), o.optString("message"),
-                    o.optString("event"), o.optInt("photos"), o.optString("date"), o.optBoolean("read"))
+                    o.optString("event"), o.optInt("photos"), o.optString("date"), o.optBoolean("read"), o.optString("phone"))
             }
         }
     }
