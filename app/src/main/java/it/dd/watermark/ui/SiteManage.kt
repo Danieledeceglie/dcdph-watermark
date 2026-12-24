@@ -592,7 +592,7 @@ private fun RequestsPage(vm: MainViewModel) {
         val a = athletes ?: return Loading()
         if (a.isEmpty()) Empty("Nessun atleta iscritto.")
         a.groupBy { it.event }.forEach { (event, list) ->
-            Section("$event (${list.size})") { list.forEach { AthleteRow(it) } }
+            Section("$event (${list.size})") { list.forEach { AthleteRow(it, event) } }
         }
     }
 }
