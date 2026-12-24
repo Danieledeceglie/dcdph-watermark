@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +105,7 @@ internal fun CameraTab(vm: MainViewModel) {
         val s = session ?: return
         val list = photos.filter { it.handle in selected }.sortedBy { it.taken }
         if (list.isEmpty()) return
+        UsbCamera.rememberRoot(ctx, UsbCamera.cameraFolder(s))
         cs.launch {
             val uris = ArrayList<Uri>()
             val keys = ArrayList<String>()
@@ -117,7 +119,11 @@ internal fun CameraTab(vm: MainViewModel) {
             imported = importedKeys(ctx)
             selected = emptySet()
             val failed = list.size - uris.size
-            vm.toast("${uris.size} foto copiate in ${UsbCamera.folderFor(s).trimEnd('/')}" + if (failed > 0) " · $failed non riuscite" else "")
+            val days = list.map { UsbCamera.dayOf(it) }.distinct().size
+            vm.toast("${uris.size} foto copiate in ${UsbCamera.cameraFolder(s).trimEnd('/')}, " +
+                (if (days == 1) "cartella ${UsbCamera.dayOf(list.first())}" else "$days cartelle per data") +
+                if (failed > 0) " · $failed non riuscite" else "")
+            UsbCamera.imports.value++
             if (edit && uris.isNotEmpty()) vm.startEditor(uris.take(50))
         }
     }
@@ -231,5 +237,60 @@ internal fun WirelessCanonCard(vm: MainViewModel, ui: UiState, openAuto: () -> U
         TextButton(onClick = openAuto) { Text("Apri Automatico") }
         Text("Il Wi-Fi è comodo durante la gara; il cavo è più veloce per scaricare tante foto a fine giornata.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Cartelle degli originali importati, una per giorno: si possono rinominare (es. "2026-12-24 Regionali Bari"). */
+@Composable
+internal fun CameraFoldersCard(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val cs = rememberCoroutineScope()
+    val imports by UsbCamera.imports.collectAsState()
+    var folders by remember { mutableStateOf<List<UsbCamera.Folder>>(emptyList()) }
+    var reload by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf<UsbCamera.Folder?>(null) }
+    LaunchedEffect(imports, reload) { folders = withContext(Dispatchers.IO) { runCatching { UsbCamera.folders(ctx) }.getOrDefault(emptyList()) } }
+    if (folders.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp).clip(RoundedCornerShape(20.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("CARTELLE IMPORTATE", fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        Text("Una cartella per giorno di scatto. Rinominala con il nome della gara: le foto importate dopo per lo stesso giorno finiscono lì.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        folders.forEach { f ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    f.cover?.let { Thumb(it, 48.dp) {} }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(f.name, fontWeight = FontWeight.Bold)
+                    Text("${f.count} foto", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { editing = f }) { Text("Rinomina") }
+            }
+        }
+    }
+    editing?.let { f ->
+        var name by remember(f) { mutableStateOf(if (f.day != null && f.name == f.day) "${f.day} " else f.name) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Rinomina cartella") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true,
+                    label = { Text("Nome") }, placeholder = { Text("es. 2026-12-24 Regionali Bari") })
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val target = name
+                    editing = null
+                    cs.launch {
+                        val n = withContext(Dispatchers.IO) { UsbCamera.renameFolder(ctx, f, target) }
+                        vm.toast(if (n > 0) "Cartella rinominata ($n foto)" else "Non sono riuscito a rinominare la cartella")
+                        reload++
+                    }
+                }, enabled = name.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White)) { Text("SALVA") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Annulla") } },
+        )
     }
 }

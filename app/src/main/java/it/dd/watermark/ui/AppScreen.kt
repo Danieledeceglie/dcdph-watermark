@@ -249,7 +249,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                     Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
                     Tab.SHARE -> item { ShareTab(vm, ui) }
                     Tab.HISTORY -> item { HistoryTab(vm, ui) }
-                    Tab.CAMERA -> { item { CameraTab(vm) }; item { WirelessCanonCard(vm, ui) { tab = Tab.AUTO } } }
+                    Tab.CAMERA -> { item { CameraTab(vm) }; item { CameraFoldersCard(vm) }; item { WirelessCanonCard(vm, ui) { tab = Tab.AUTO } } }
                     Tab.HYPEROS -> item { HyperOsTab(perm) }
                     Tab.SETTINGS -> item { SettingsTab(vm, ui) }
                     Tab.SITE -> item { SiteTab(vm, ui) { tab = it } }
