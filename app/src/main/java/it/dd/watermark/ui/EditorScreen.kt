@@ -126,6 +126,8 @@ import androidx.compose.material3.SwitchDefaults
 import it.dd.watermark.core.TextStamp
 import it.dd.watermark.core.TextStampRenderer
 import it.dd.watermark.core.Athlete
+import it.dd.watermark.core.Meet
+import it.dd.watermark.core.TagLists
 import it.dd.watermark.core.Anchor
 import it.dd.watermark.core.LogoColor
 import it.dd.watermark.core.Placement
@@ -642,9 +644,78 @@ private fun DropdownField(
     }
 }
 
+/** Scelta dell'evento (data · nome · luogo) con creazione al volo. */
+@Composable
+private fun EventField(vm: MainViewModel, lists: TagLists, t: PhotoTags, onMeet: (Meet?) -> Unit) {
+    var creating by remember { mutableStateOf<String?>(null) }
+    val current = lists.meet(t.event)
+    var text by remember(current?.label) { mutableStateOf(current?.label ?: "") }
+    DropdownField("Evento (data · nome · luogo)", text, lists.meetsByDate.map { Option(it.label, it.id) },
+        onValue = { typed -> text = typed; if (typed.isBlank() && current != null) onMeet(null) },
+        onPick = { o -> onMeet(lists.meet(o.value)) },
+        onAdd = { v -> creating = v },
+        onRemove = { o -> vm.updateTagLists { it.withoutMeet(o.value) } })
+    creating?.let { start ->
+        MeetDialog(Meet(start, java.time.LocalDate.now().toString()), onDismiss = { creating = null }) { m ->
+            vm.updateTagLists { it.withMeet(m) }
+            creating = null
+            onMeet(Meet(m.name.trim(), m.date.trim(), m.place.trim()))
+        }
+    }
+}
+
+@Composable
+internal fun MeetDialog(start: Meet, title: String = "Nuovo evento", onDismiss: () -> Unit, onSave: (Meet) -> Unit) {
+    var name by remember { mutableStateOf(start.name) }
+    var date by remember { mutableStateOf(start.date) }
+    var place by remember { mutableStateOf(start.place) }
+    val dateOk = Regex("""\d{4}-\d{2}-\d{2}""").matches(date.trim())
+    androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Nome evento") },
+                    placeholder = { Text("es. Campionati regionali") })
+                OutlinedTextField(date, { date = it }, singleLine = true, label = { Text("Data (AAAA-MM-GG)") },
+                    isError = date.isNotBlank() && !dateOk)
+                OutlinedTextField(place, { place = it }, singleLine = true, label = { Text("Luogo") },
+                    placeholder = { Text("es. Bari, Stadio della Vittoria") })
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(Meet(name, date, place)) }, enabled = name.isNotBlank() && dateOk) { Text("Salva") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } })
+}
+
+/** Atleta scelto: pettorale e gara vengono dall'iscrizione all'evento, se c'è. */
+private fun withAthlete(lists: TagLists, t: PhotoTags, name: String): PhotoTags {
+    val a = lists.athletes.firstOrNull { it.name.equals(name, true) }
+    val e = if (t.event.isNotBlank()) lists.entry(t.event, name) else null
+    return t.copy(athlete = name,
+        bib = e?.bib?.ifBlank { null } ?: if (t.event.isBlank()) a?.bib?.ifBlank { t.bib } ?: t.bib else "",
+        race = e?.race?.ifBlank { null } ?: t.race,
+        team = a?.team?.ifBlank { t.team } ?: t.team)
+}
+
+/** Atleti dell'evento per primi (con pettorale e gara), poi quelli della società, poi gli altri. */
+private fun athleteOptions(lists: TagLists, t: PhotoTags): List<Option> {
+    val entries = if (t.event.isNotBlank()) lists.entriesFor(t.event) else emptyList()
+    val inMeet = entries.map { e ->
+        Option(listOfNotNull(e.athlete, e.bib.takeIf { it.isNotBlank() }?.let { "#$it" }, e.race.takeIf { it.isNotBlank() }).joinToString(" · "), e.athlete)
+    }
+    val others = lists.athletes.filter { a -> entries.none { it.athlete.equals(a.name, true) } }
+        .sortedBy { if (t.team.isNotBlank() && it.team.equals(t.team, true)) 0 else 1 }
+        .map { Option(if (t.event.isNotBlank()) listOfNotNull(it.name, it.team.takeIf { s -> s.isNotBlank() }).joinToString(" · ") else it.label, it.name) }
+    return inMeet + others
+}
+
 @Composable
 private fun TagPanel(vm: MainViewModel, ui: UiState, t: PhotoTags) {
     val lists = ui.tagLists
+    EventField(vm, lists, t) { m ->
+        vm.updateTags(if (m == null) t.copy(event = "") else {
+            val base = t.copy(event = m.id, album = m.name)
+            if (base.athlete.isNotBlank()) withAthlete(lists, base, base.athlete) else base
+        })
+    }
     val phoneAlbums = ui.albums.map { it.album.name }
     val albumOptions = (lists.albums.map { Option(it, it) } +
         (listOf(ui.outputAlbum) + phoneAlbums).filter { a -> lists.albums.none { it.equals(a, true) } }.distinct().map { Option(it, it, removable = false) })
@@ -654,22 +725,17 @@ private fun TagPanel(vm: MainViewModel, ui: UiState, t: PhotoTags) {
     DropdownField("Società", t.team, lists.teams.map { Option(it, it) }, onValue = { vm.updateTags(t.copy(team = it)) },
         onAdd = { v -> vm.updateTagLists { it.withTeam(v) }; vm.updateTags(t.copy(team = v)) },
         onRemove = { o -> vm.updateTagLists { it.withoutTeam(o.value) } })
-    // Atleti della società scelta per primi.
-    val athletes = lists.athletes.sortedBy { if (t.team.isNotBlank() && it.team.equals(t.team, true)) 0 else 1 }
-    DropdownField("Atleta", t.athlete, athletes.map { Option(it.label, it.name) },
+    DropdownField("Atleta", t.athlete, athleteOptions(lists, t),
         onValue = { vm.updateTags(t.copy(athlete = it)) },
-        onPick = { o ->
-            val a = lists.athletes.firstOrNull { it.name == o.value }
-            vm.updateTags(t.copy(athlete = o.value, bib = a?.bib?.ifBlank { t.bib } ?: t.bib, team = a?.team?.ifBlank { t.team } ?: t.team))
-        },
-        onAdd = { v -> vm.updateTagLists { it.withAthlete(Athlete(v, t.bib, t.team)) }; vm.updateTags(t.copy(athlete = v)) },
+        onPick = { o -> vm.updateTags(withAthlete(lists, t, o.value)) },
+        onAdd = { v -> vm.updateTagLists { it.withAthlete(Athlete(v, if (t.event.isBlank()) t.bib else "", t.team)) }; vm.updateTags(t.copy(athlete = v)) },
         onRemove = { o -> vm.updateTagLists { it.withoutAthlete(o.value) } })
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             t.bib, { b ->
                 // Se il pettorale è di un atleta in elenco, compila nome e società.
-                val a = lists.athleteByBib(b)
-                vm.updateTags(if (a != null && t.athlete.isBlank()) t.copy(bib = b, athlete = a.name, team = t.team.ifBlank { a.team }) else t.copy(bib = b))
+                val a = lists.athleteByBib(b, t.event)
+                vm.updateTags(if (a != null && t.athlete.isBlank()) withAthlete(lists, t.copy(bib = b), a.name).copy(bib = b) else t.copy(bib = b))
             },
             label = { Text("Pettorale") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors(),
@@ -680,7 +746,8 @@ private fun TagPanel(vm: MainViewModel, ui: UiState, t: PhotoTags) {
             onRemove = { o -> vm.updateTagLists { it.withoutRace(o.value) } },
             modifier = Modifier.weight(0.6f))
     }
-    Text("Tocca la freccia per l'elenco (si gestisce in Impostazioni → Elenchi per i tag). Scegliendo un atleta si compilano pettorale e società. Album, società e gara restano per la foto successiva.",
+    Text("Scegli prima l'evento: gli atleti iscritti compaiono per primi e scegliendoli si compilano pettorale e gara di quell'evento. " +
+        "Quello che inserisci viene ricordato per l'evento. Gli elenchi si gestiscono in Impostazioni → Elenchi per i tag.",
         color = Pista.Mute, fontSize = 12.sp)
 }
 
@@ -864,11 +931,18 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
     }
     val t = item.tags
     val lists = ui.tagLists
-    DropdownField("Atleta", t.athlete, lists.athletes.map { Option(it.label, it.name) },
+    EventField(vm, lists, t) { m ->
+        vm.updateTags(if (m == null) t.copy(event = "") else {
+            val base = t.copy(event = m.id)
+            if (base.athlete.isNotBlank()) withAthlete(lists, base, base.athlete) else base
+        })
+        if (m != null && m.date.isNotBlank()) vm.updateItem { it.copy(date = Meet.itDate(m.date)) }
+    }
+    DropdownField("Atleta", t.athlete, athleteOptions(lists, t),
         onValue = { vm.updateTags(t.copy(athlete = it)) },
         onPick = { o ->
             val a = lists.athletes.firstOrNull { it.name == o.value }
-            vm.updateTags(t.copy(athlete = o.value, bib = a?.bib?.ifBlank { t.bib } ?: t.bib, team = a?.team?.ifBlank { t.team } ?: t.team))
+            vm.updateTags(withAthlete(lists, t, o.value))
             FigurinaClub.guess(a?.team ?: "")?.let { c -> vm.updateItem { it.copy(club = c) } }
         },
         onAdd = { v -> vm.updateTagLists { it.withAthlete(Athlete(v, t.bib, t.team)) }; vm.updateTags(t.copy(athlete = v)) },

@@ -155,13 +155,16 @@ object Publisher {
             val req = Request.Builder().url(url).header("Authorization", auth(p)).header("Depth", "0")
                 .method("PROPFIND", body).build()
             client.newCall(req).execute().use { r ->
+                val why = runCatching { Regex("<s:message>(.*?)</s:message>", RegexOption.DOT_MATCHES_ALL)
+                    .find(r.body?.string().orEmpty())?.groupValues?.get(1)?.trim()?.take(160) }.getOrNull()
+                    ?.let { " — server: $it" } ?: ""
                 when (r.code) {
                     207, 200 -> "Collegato: le foto andranno in ${p.driveFolder}"
-                    401 -> error("nome utente o password per app non accettati (401). Crea una nuova password per app e incollala")
-                    403 -> error("accesso negato (403): il piano Aruba Drive potrebbe non consentire WebDAV")
-                    404, 405 -> error("indirizzo WebDAV non trovato (${r.code}): controlla che finisca con /files/<utente>/")
+                    401 -> error("nome utente o password per app non accettati (401). Crea una nuova password per app e incollala" + why)
+                    403 -> error("accesso negato (403): il server rifiuta questo utente con questa password. Crea una nuova password per app" + why)
+                    404, 405 -> error("indirizzo WebDAV non trovato (${r.code}): controlla che finisca con /files/<utente>/" + why)
                     in 300..399 -> error("il server rimanda a un altro indirizzo (${r.code}): ${r.header("Location") ?: ""}")
-                    else -> error("risposta del server ${r.code}")
+                    else -> error("risposta del server ${r.code}" + why)
                 }
             }
         }

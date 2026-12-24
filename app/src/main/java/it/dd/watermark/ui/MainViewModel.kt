@@ -508,7 +508,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             else {
                 val next = cur.items[i + 1]
                 val carried = if (next.tagsTouched) next else next.copy(
-                    tags = next.tags.copy(album = item.tags.album, team = item.tags.team, race = item.tags.race),
+                    tags = next.tags.copy(album = item.tags.album, team = item.tags.team, race = item.tags.race, event = item.tags.event),
                     logo = item.logo, cfg = item.cfg, text = item.text, figurina = item.figurina, club = item.club, slogan = item.slogan, date = item.date,
                 )
                 cur.copy(index = i + 1, items = cur.items.mapIndexed { j, it -> if (j == i + 1) carried else it })

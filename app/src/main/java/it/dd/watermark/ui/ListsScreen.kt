@@ -37,16 +37,18 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import it.dd.watermark.core.Athlete
+import it.dd.watermark.core.Entry
+import it.dd.watermark.core.Meet
 import it.dd.watermark.core.TagLists
 
 private enum class ListKind(val label: String, val one: String) {
-    TEAMS("Società", "società"), ALBUMS("Album", "album"), ATHLETES("Atleti", "atleta"), RACES("Gare", "gara")
+    MEETS("Eventi", "evento"), TEAMS("Società", "società"), ALBUMS("Album", "album"), ATHLETES("Atleti", "atleta"), RACES("Gare", "gara")
 }
 
 /** Impostazioni → elenchi che popolano i menu a tendina dei tag nella sezione Elabora. */
 @Composable
 internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
-    var kind by remember { mutableStateOf(ListKind.TEAMS) }
+    var kind by remember { mutableStateOf(ListKind.MEETS) }
     var name by remember { mutableStateOf("") }
     var bib by remember { mutableStateOf("") }
     var team by remember { mutableStateOf("") }
@@ -61,6 +63,7 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
         if (n.isEmpty()) return
         vm.updateTagLists { l ->
             when (kind) {
+                ListKind.MEETS -> l
                 ListKind.TEAMS -> l.withTeam(n)
                 ListKind.ALBUMS -> l.withAlbum(n)
                 ListKind.RACES -> l.withRace(n)
@@ -79,6 +82,7 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
         vm.updateTagLists { start ->
             lines.fold(start) { l, line ->
                 when (kind) {
+                    ListKind.MEETS -> l
                     ListKind.TEAMS -> l.withTeam(line)
                     ListKind.ALBUMS -> l.withAlbum(line)
                     ListKind.RACES -> l.withRace(line)
@@ -94,10 +98,11 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
         bulkText = ""; bulk = false
     }
 
-    Section("Elenchi per i tag", "Popolano i menu a tendina di Album, Società, Atleta e Gara nella sezione Elabora.") {
+    Section("Elenchi per i tag", "Eventi con data e luogo, e per ogni evento gli atleti iscritti con pettorale e gara. Popolano i menu a tendina in Elabora.") {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ListKind.entries.forEach { k ->
                 val n = when (k) {
+                    ListKind.MEETS -> lists.meets.size
                     ListKind.TEAMS -> lists.teams.size
                     ListKind.ALBUMS -> lists.albums.size
                     ListKind.ATHLETES -> lists.athletes.size
@@ -107,6 +112,7 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
             }
         }
 
+        if (kind == ListKind.MEETS) { MeetsPanel(vm, lists); return@Section }
         if (!bulk) {
             OutlinedTextField(
                 name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -148,6 +154,7 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
         }
 
         val items: List<Pair<String, String>> = when (kind) {
+            ListKind.MEETS -> emptyList()
             ListKind.TEAMS -> lists.teams.map { it to it }
             ListKind.ALBUMS -> lists.albums.map { it to it }
             ListKind.RACES -> lists.races.map { it to it }
@@ -168,6 +175,7 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
                     IconButton(onClick = {
                         vm.updateTagLists { l ->
                             when (kind) {
+                                ListKind.MEETS -> l
                                 ListKind.TEAMS -> l.withoutTeam(key)
                                 ListKind.ALBUMS -> l.withoutAlbum(key)
                                 ListKind.RACES -> l.withoutRace(key)
@@ -179,6 +187,123 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
             }
         }
         if (kind == ListKind.ATHLETES && items.isNotEmpty()) Text("Tocca un atleta per modificarlo.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Eventi (data · nome · luogo) e, per ciascuno, gli iscritti con pettorale e gara di quel giorno. */
+@Composable
+private fun MeetsPanel(vm: MainViewModel, lists: TagLists) {
+    var creating by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Meet?>(null) }
+    var open by remember { mutableStateOf<String?>(null) }
+    Button(onClick = { creating = true }) { Text("Nuovo evento") }
+    if (creating) MeetDialog(Meet("", java.time.LocalDate.now().toString()), onDismiss = { creating = false }) { m ->
+        vm.updateTagLists { it.withMeet(m) }; creating = false; open = Meet(m.name.trim(), m.date.trim()).id
+    }
+    editing?.let { old ->
+        MeetDialog(old, title = "Modifica evento", onDismiss = { editing = null }) { m ->
+            vm.updateTagLists { it.withMeet(m, replacing = old.id) }; editing = null; open = Meet(m.name.trim(), m.date.trim()).id
+        }
+    }
+    if (lists.meets.isEmpty()) Text("Nessun evento. Creane uno con data e luogo, poi iscrivi gli atleti con pettorale e gara.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        lists.meetsByDate.forEachIndexed { i, m ->
+            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            val n = lists.entriesFor(m.id).size
+            Row(Modifier.fillMaxWidth().clickable { open = if (open == m.id) null else m.id }.padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                    Text(m.name, fontWeight = FontWeight.Bold)
+                    Text(listOfNotNull(Meet.itDate(m.date), m.place.takeIf { it.isNotBlank() }, "$n iscritti").joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { editing = m }) { Text("Modifica") }
+                IconButton(onClick = { vm.updateTagLists { it.withoutMeet(m.id) } }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Elimina ${m.name}", modifier = Modifier.size(18.dp))
+                }
+            }
+            if (open == m.id) EntriesEditor(vm, lists, m)
+        }
+    }
+}
+
+@Composable
+private fun EntriesEditor(vm: MainViewModel, lists: TagLists, m: Meet) {
+    var athlete by remember(m.id) { mutableStateOf("") }
+    var bib by remember(m.id) { mutableStateOf("") }
+    var race by remember(m.id) { mutableStateOf("") }
+    var team by remember(m.id) { mutableStateOf("") }
+    var bulk by remember(m.id) { mutableStateOf(false) }
+    var bulkText by remember(m.id) { mutableStateOf("") }
+    val entries = lists.entriesFor(m.id)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!bulk) {
+            OutlinedTextField(athlete, { v ->
+                athlete = v
+                lists.athletes.firstOrNull { it.name.equals(v.trim(), true) }?.let { if (team.isBlank()) team = it.team }
+            }, singleLine = true, label = { Text("Atleta (nome e cognome)") }, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
+            val q = athlete.trim()
+            val sugg = if (q.length < 2) emptyList() else lists.athletes.filter { it.name.contains(q, true) && !it.name.equals(q, true) }.take(6)
+            if (sugg.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                sugg.forEach { a -> FilterChip(false, { athlete = a.name; if (team.isBlank()) team = a.team }, { Text(a.name) }) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(bib, { bib = it }, singleLine = true, label = { Text("Pettorale") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(0.4f))
+                OutlinedTextField(race, { race = it }, singleLine = true, label = { Text("Gara") },
+                    placeholder = { Text("80 m · Lungo") }, modifier = Modifier.weight(0.6f))
+            }
+            if (lists.races.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                lists.races.forEach { r -> FilterChip(race == r, { race = r }, { Text(r) }) }
+            }
+            OutlinedTextField(team, { team = it }, singleLine = true, label = { Text("Società (facoltativa)") }, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = {
+                    vm.updateTagLists { it.withEntry(Entry(m.id, athlete, bib, race), team) }
+                    athlete = ""; bib = ""; race = ""; team = ""
+                }, enabled = athlete.isNotBlank()) { Text("Iscrivi") }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { bulk = true }) { Text("Incolla elenco") }
+                }
+            }
+        } else {
+            OutlinedTextField(bulkText, { bulkText = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                label = { Text("Un atleta per riga") }, placeholder = { Text("Marco Rossi;188;80 m;Paolo Sasso\nLuca Bianchi;7;Lungo") })
+            Text("nome;pettorale;gara;società (gli ultimi tre facoltativi). Va bene anche l'elenco iscritti copiato da Excel.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row {
+                Button(onClick = {
+                    val lines = bulkText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    vm.updateTagLists { start ->
+                        lines.fold(start) { l, line ->
+                            val f = line.split(';', '\t').map { it.trim() }
+                            l.withEntry(Entry(m.id, f[0], f.getOrElse(1) { "" }, f.getOrElse(2) { "" }), f.getOrElse(3) { "" })
+                        }
+                    }
+                    vm.toast("${lines.size} atleti iscritti a ${m.name}")
+                    bulkText = ""; bulk = false
+                }, enabled = bulkText.isNotBlank()) { Text("Iscrivi tutti") }
+                TextButton(onClick = { bulk = false }) { Text("Annulla") }
+            }
+        }
+        if (entries.isEmpty()) Text("Nessun iscritto.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        entries.forEach { e ->
+            Row(Modifier.fillMaxWidth().clickable {
+                athlete = e.athlete; bib = e.bib; race = e.race; team = lists.athletes.firstOrNull { it.name.equals(e.athlete, true) }?.team ?: ""
+                bulk = false
+            }, verticalAlignment = Alignment.CenterVertically) {
+                Text(listOfNotNull(e.athlete, e.bib.takeIf { it.isNotBlank() }?.let { "#$it" }, e.race.takeIf { it.isNotBlank() }).joinToString(" · "),
+                    modifier = Modifier.weight(1f))
+                IconButton(onClick = { vm.updateTagLists { it.withoutEntry(m.id, e.athlete) } }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Togli ${e.athlete}", modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+        if (entries.isNotEmpty()) Text("Tocca un iscritto per correggere pettorale o gara, poi premi Iscrivi.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -244,6 +244,8 @@ data class PhotoTags(
     val athlete: String = "",
     val bib: String = "",
     val race: String = "",
+    /** Evento (id di [Meet]) scelto in Elabora: serve a trovare pettorale e gara dell'atleta in quell'evento. */
+    val event: String = "",
 ) {
     val isEmpty get() = team.isBlank() && athlete.isBlank() && bib.isBlank() && race.isBlank()
 
