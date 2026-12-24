@@ -150,14 +150,18 @@ object Publisher {
             val p = Prefs(ctx)
             check(p.driveUrl.isNotBlank() && p.driveUser.isNotBlank()) { "dati del Drive incompleti" }
             val url = Endpoints.davFolder(p.driveUrl, "")
+            val body = "<?xml version=\"1.0\"?><d:propfind xmlns:d=\"DAV:\"><d:prop><d:resourcetype/></d:prop></d:propfind>"
+                .toRequestBody("application/xml; charset=utf-8".toMediaType())
             val req = Request.Builder().url(url).header("Authorization", auth(p)).header("Depth", "0")
-                .method("PROPFIND", "".toRequestBody(null)).build()
+                .method("PROPFIND", body).build()
             client.newCall(req).execute().use { r ->
                 when (r.code) {
-                    207, 200 -> "Collegato ad Aruba Drive"
-                    401 -> error("utente o password per app errati")
-                    404, 405 -> error("indirizzo WebDAV non corretto")
-                    else -> error("risposta ${r.code}")
+                    207, 200 -> "Collegato: le foto andranno in ${p.driveFolder}"
+                    401 -> error("nome utente o password per app non accettati (401). Crea una nuova password per app e incollala")
+                    403 -> error("accesso negato (403): il piano Aruba Drive potrebbe non consentire WebDAV")
+                    404, 405 -> error("indirizzo WebDAV non trovato (${r.code}): controlla che finisca con /files/<utente>/")
+                    in 300..399 -> error("il server rimanda a un altro indirizzo (${r.code}): ${r.header("Location") ?: ""}")
+                    else -> error("risposta del server ${r.code}")
                 }
             }
         }

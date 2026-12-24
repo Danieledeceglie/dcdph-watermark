@@ -74,6 +74,9 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import it.dd.watermark.publish.Publisher
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -678,8 +681,26 @@ private fun DriveSection(current: DriveSettings, vm: MainViewModel) {
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(folder, { folder = it }, label = { Text("Cartella nel Drive") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
-        Button(onClick = { vm.saveDrive(DriveSettings(url, user, pass, folder)); vm.testDrive() },
-            enabled = url.isNotBlank() && user.isNotBlank() && pass.isNotBlank()) { Text("Salva e prova") }
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        val cs = rememberCoroutineScope()
+        var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+        var testing by remember { mutableStateOf(false) }
+        Button(onClick = {
+            focus.clearFocus()
+            vm.saveDrive(DriveSettings(url.trim(), user.trim(), pass.trim(), folder))
+            testing = true; result = null
+            cs.launch {
+                result = Publisher.pingDrive(ctx).fold({ true to it }, { false to (it.message ?: "errore di connessione") })
+                testing = false
+            }
+        }, enabled = !testing && url.isNotBlank() && user.isNotBlank() && pass.isNotBlank()) {
+            Text(if (testing) "Verifico…" else "Salva e prova")
+        }
+        if (url.isBlank() || user.isBlank() || pass.isBlank())
+            Hint("Compila indirizzo, nome utente e password per app per attivare il pulsante.")
+        result?.let { (ok, msg) ->
+            Text((if (ok) "✓ " else "✗ ") + msg, color = if (ok) Color(0xFF3FBF6F) else Pista.Red, fontWeight = FontWeight.Bold)
+        }
         Spacer(Modifier.height(8.dp))
         Text("Originali della reflex", fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically) {
