@@ -176,12 +176,17 @@ object Publisher {
     }
 
     /** Copia a piena risoluzione (con EXIF) nella cartella scelta, creandola se manca. */
-    suspend fun saveToDrive(ctx: Context, photo: Uri): Result<String> = uploadToDav(ctx, photo, Prefs(ctx).driveFolder)
+    suspend fun saveToDrive(ctx: Context, photo: Uri): Result<String> =
+        if (CloudFolder.configured(ctx)) withContext(Dispatchers.IO) { CloudFolder.upload(ctx, photo, Prefs(ctx).driveFolder) }
+        else uploadToDav(ctx, photo, Prefs(ctx).driveFolder)
 
-    fun davConfigured(ctx: Context): Boolean = Prefs(ctx).let { it.driveUrl.isNotBlank() && it.driveUser.isNotBlank() }
+    /** Cloud pronto: cartella dell'app Nextcloud scelta, oppure WebDAV configurato. */
+    fun davConfigured(ctx: Context): Boolean =
+        CloudFolder.configured(ctx) || Prefs(ctx).let { it.driveUrl.isNotBlank() && it.driveUser.isNotBlank() }
 
     /** Rinomina una cartella sul cloud (WebDAV MOVE). false se non esiste ancora o non riesce. */
     suspend fun moveDav(ctx: Context, from: String, to: String): Boolean = withContext(Dispatchers.IO) {
+        if (CloudFolder.configured(ctx)) return@withContext CloudFolder.rename(ctx, from, to.trimEnd('/').substringAfterLast('/'))
         runCatching {
             val p = Prefs(ctx)
             val req = Request.Builder().url(Endpoints.davFolder(p.driveUrl, from)).header("Authorization", auth(p))

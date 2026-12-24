@@ -674,6 +674,27 @@ private fun DriveSection(current: DriveSettings, vm: MainViewModel) {
         "Indirizzo WebDAV: in Nextcloud lo trovi in File → Impostazioni file (in basso a sinistra), di solito " +
             "https://<server>/remote.php/dav/files/<utente>/. Usa il nome utente e una password per app " +
             "(Impostazioni personali → Sicurezza). Le foto vengono salvate a piena risoluzione.") {
+        var tree by remember { mutableStateOf(it.dd.watermark.publish.CloudFolder.label(ctx)) }
+        val pickTree = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { u ->
+            if (u != null) {
+                it.dd.watermark.publish.CloudFolder.set(ctx, u)
+                tree = it.dd.watermark.publish.CloudFolder.label(ctx).ifBlank { "cartella scelta" }
+                vm.toast("Cloud collegato tramite l'app Nextcloud")
+            }
+        }
+        Text("Con l'app Nextcloud (consigliato per Aruba Drive)", fontWeight = FontWeight.Bold)
+        Hint("Installa e accedi all'app ufficiale Nextcloud. Poi tocca qui sotto, nel menu ☰ del selettore scegli Nextcloud e la cartella di destinazione: DCD Watermark ci scrive, il caricamento lo fa l'app Nextcloud.")
+        if (tree.isNotBlank()) {
+            Text("✓ Collegato: $tree", color = Color(0xFF3FBF6F), fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { pickTree.launch(null) }) { Text("Cambia cartella") }
+                TextButton(onClick = { it.dd.watermark.publish.CloudFolder.clear(ctx); tree = "" }) { Text("Scollega") }
+            }
+        } else Button(onClick = { pickTree.launch(null) }) { Text("Scegli cartella Nextcloud") }
+        Spacer(Modifier.height(8.dp))
+        Text("Oppure con WebDAV", fontWeight = FontWeight.Bold)
+
         OutlinedTextField(url, { url = it }, label = { Text("Indirizzo WebDAV") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(user, { user = it }, label = { Text("Nome utente") }, singleLine = true, modifier = Modifier.fillMaxWidth())

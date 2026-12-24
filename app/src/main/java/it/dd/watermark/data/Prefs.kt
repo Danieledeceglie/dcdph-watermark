@@ -114,6 +114,11 @@ class Prefs(context: Context) {
         get() = sp.getString("drive_folder", "DCD Watermark") ?: "DCD Watermark"
         set(v) = sp.edit().putString("drive_folder", v.trim().ifEmpty { "DCD Watermark" }).apply()
 
+    /** Cartella cloud scelta con il selettore di Android (es. una cartella dell'app Nextcloud). */
+    var cloudTree: String
+        get() = sp.getString("cloud_tree", "") ?: ""
+        set(v) = sp.edit().putString("cloud_tree", v).apply()
+
     /** Originali importati dalla reflex: copiali anche sul cloud (Nextcloud / Aruba Drive). */
     var cameraCloud: Boolean
         get() = sp.getBoolean("camera_cloud", true)

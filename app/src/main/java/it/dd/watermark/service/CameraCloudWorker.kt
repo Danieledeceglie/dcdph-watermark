@@ -35,7 +35,9 @@ class CameraCloudWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
             }.getOrNull()
             if (path == null) { CameraCloud.done(ctx, u); continue } // foto cancellata dal telefono
             val day = path.trimEnd('/').substringAfterLast('/')
-            val r = Publisher.uploadToDav(ctx, uri, "${p.cameraCloudFolder}/$day")
+            val target = "${p.cameraCloudFolder}/$day"
+            val r = if (it.dd.watermark.publish.CloudFolder.configured(ctx)) it.dd.watermark.publish.CloudFolder.upload(ctx, uri, target)
+            else Publisher.uploadToDav(ctx, uri, target)
             if (r.isSuccess) CameraCloud.done(ctx, u) else failed = true
         }
         return if (failed && runAttemptCount < 8) Result.retry() else Result.success()
