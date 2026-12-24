@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -82,7 +84,8 @@ internal fun CameraTab(vm: MainViewModel) {
     var imported by remember { mutableStateOf(importedKeys(ctx)) }
     var onlyNew by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    var shown by remember { mutableIntStateOf(60) }
+    var open by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var perDay by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     LaunchedEffect(attempt) {
@@ -100,7 +103,8 @@ internal fun CameraTab(vm: MainViewModel) {
         val onPhone = withContext(Dispatchers.IO) { UsbCamera.existing(ctx) }
         val found = photos.filter { UsbCamera.sameFileKey(it) in onPhone }.map { UsbCamera.key(it) }
         if (found.isNotEmpty()) { addImported(ctx, found); imported = importedKeys(ctx) }
-        selected = photos.filter { UsbCamera.key(it) !in imported }.map { it.handle }.toSet()
+        // Nessuna selezione all'inizio: scegli tu i giorni (o le singole foto) da caricare.
+        selected = emptySet()
         status = ""
     }
     DisposableEffect(Unit) { onDispose { session?.close() } }
@@ -169,9 +173,7 @@ internal fun CameraTab(vm: MainViewModel) {
             FilterChip(onlyNew, { onlyNew = true }, { Text("Nuove ($newCount)") })
             FilterChip(!onlyNew, { onlyNew = false }, { Text("Tutte (${photos.size})") })
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = {
-                selected = if (list.all { it.handle in selected }) emptySet() else list.map { it.handle }.toSet()
-            }) { Text(if (list.isNotEmpty() && list.all { it.handle in selected }) "Nessuna" else "Tutte") }
+            if (selected.isNotEmpty()) TextButton(onClick = { selected = emptySet() }) { Text("Deseleziona") }
         }
 
         progress?.let { (i, n) ->
@@ -189,28 +191,43 @@ internal fun CameraTab(vm: MainViewModel) {
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (list.isEmpty()) Text(if (onlyNew) "Nessuna foto nuova: le hai già importate tutte." else "Nessuna foto JPEG sulla scheda.")
-        list.take(shown).groupBy { UsbCamera.dayOf(it) }.forEach { (day, dayList) ->
-            val all = photos.filter { UsbCamera.dayOf(it) == day && (!onlyNew || UsbCamera.key(it) !in imported) }
-            val allOn = all.all { it.handle in selected }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                Text(it.dd.watermark.core.Meet.itDate(day) + " · ${all.size} foto", fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
-                TextButton(onClick = {
-                    val h = all.map { it.handle }.toSet()
-                    selected = if (allOn) selected - h else selected + h
-                }) { Text(if (allOn) "Deseleziona giorno" else "Seleziona giorno") }
+        if (list.isNotEmpty()) Text("Spunta un giorno per selezionarlo tutto, oppure tocca la freccia per aprirlo e scegliere le singole foto.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        list.groupBy { UsbCamera.dayOf(it) }.forEach { (day, dayList) ->
+            val dayHandles = dayList.map { it.handle }.toSet()
+            val nSel = dayHandles.count { it in selected }
+            val isOpen = day in open
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .clickable { open = if (isOpen) open - day else open + day }.padding(start = 4.dp, end = 8.dp)) {
+                androidx.compose.material3.Checkbox(checked = nSel == dayHandles.size && nSel > 0,
+                    onCheckedChange = { on -> selected = if (on) selected + dayHandles else selected - dayHandles })
+                Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                    Text(it.dd.watermark.core.Meet.itDate(day), fontWeight = FontWeight.Black)
+                    Text("${dayList.size} foto" + if (nSel in 1 until dayHandles.size) " · $nSel selezionate" else if (nSel > 0) " · tutte selezionate" else "",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(if (isOpen) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (isOpen) "Chiudi" else "Apri", modifier = Modifier.size(28.dp))
             }
-            dayList.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { p ->
-                        CameraThumb(s, p, p.handle in selected, UsbCamera.key(p) in imported, Modifier.weight(1f)) {
-                            selected = if (p.handle in selected) selected - p.handle else selected + p.handle
+            if (isOpen) {
+                val limit = perDay[day] ?: 60
+                dayList.take(limit).chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { p ->
+                            CameraThumb(s, p, p.handle in selected, UsbCamera.key(p) in imported, Modifier.weight(1f)) {
+                                selected = if (p.handle in selected) selected - p.handle else selected + p.handle
+                            }
                         }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+                if (dayList.size > limit) TextButton(onClick = { perDay = perDay + (day to limit + 60) }) {
+                    Text("Mostra altre ${minOf(60, dayList.size - limit)} di questo giorno")
                 }
             }
         }
-        if (list.size > shown) TextButton(onClick = { shown += 60 }) { Text("Mostra altre (${list.size - shown})") }
     }
 }
 
