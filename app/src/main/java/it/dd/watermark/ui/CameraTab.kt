@@ -96,6 +96,10 @@ internal fun CameraTab(vm: MainViewModel) {
         if (s == null) { status = "Non riesco ad aprire la fotocamera. Spegnila e riaccendila, poi premi Riprova."; return@LaunchedEffect }
         session = s
         photos = withContext(Dispatchers.IO) { mtpLock.withLock { runCatching { UsbCamera.listPhotos(s) }.getOrDefault(emptyList()) } }
+        // Già sul telefono (anche importate prima o in altro modo): segnate e non selezionate.
+        val onPhone = withContext(Dispatchers.IO) { UsbCamera.existing(ctx) }
+        val found = photos.filter { UsbCamera.sameFileKey(it) in onPhone }.map { UsbCamera.key(it) }
+        if (found.isNotEmpty()) { addImported(ctx, found); imported = importedKeys(ctx) }
         selected = photos.filter { UsbCamera.key(it) !in imported }.map { it.handle }.toSet()
         status = ""
     }
@@ -109,9 +113,11 @@ internal fun CameraTab(vm: MainViewModel) {
         cs.launch {
             val uris = ArrayList<Uri>()
             val keys = ArrayList<String>()
+            val onPhone = withContext(Dispatchers.IO) { UsbCamera.existing(ctx) }
+            val skipped = list.count { UsbCamera.sameFileKey(it) in onPhone }
             list.forEachIndexed { i, p ->
                 progress = i to list.size
-                val u = withContext(Dispatchers.IO) { mtpLock.withLock { runCatching { UsbCamera.import(ctx, s, p) }.getOrNull() } }
+                val u = withContext(Dispatchers.IO) { mtpLock.withLock { runCatching { UsbCamera.import(ctx, s, p, onPhone) }.getOrNull() } }
                 if (u != null) { uris += u; keys += UsbCamera.key(p) }
             }
             progress = null
@@ -121,11 +127,12 @@ internal fun CameraTab(vm: MainViewModel) {
             val failed = list.size - uris.size
             val prefs = it.dd.watermark.data.Prefs(ctx)
             val cloud = prefs.cameraCloud && it.dd.watermark.publish.Publisher.davConfigured(ctx)
-            if (cloud) it.dd.watermark.service.CameraCloud.enqueue(ctx, uris)
+            if (cloud) it.dd.watermark.service.CameraCloud.enqueue(ctx, uris.filterNot { u -> u in onPhone.values })
             val days = list.map { UsbCamera.dayOf(it) }.distinct().size
             vm.toast("${uris.size} foto copiate in ${UsbCamera.cameraFolder(s).trimEnd('/')}, " +
                 (if (days == 1) "cartella ${UsbCamera.dayOf(list.first())}" else "$days cartelle per data") +
                 (if (failed > 0) " · $failed non riuscite" else "") +
+                (if (skipped > 0) " · $skipped erano già sul telefono (non duplicate)" else "") +
                 (if (cloud) " · copia su Nextcloud " + (if (prefs.cameraCloudWifiOnly) "appena c'è Wi-Fi" else "in corso") else ""))
             UsbCamera.imports.value++
             if (edit && uris.isNotEmpty()) vm.startEditor(uris.take(50))
@@ -182,14 +189,25 @@ internal fun CameraTab(vm: MainViewModel) {
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (list.isEmpty()) Text(if (onlyNew) "Nessuna foto nuova: le hai già importate tutte." else "Nessuna foto JPEG sulla scheda.")
-        list.take(shown).chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { p ->
-                    CameraThumb(s, p, p.handle in selected, UsbCamera.key(p) in imported, Modifier.weight(1f)) {
-                        selected = if (p.handle in selected) selected - p.handle else selected + p.handle
+        list.take(shown).groupBy { UsbCamera.dayOf(it) }.forEach { (day, dayList) ->
+            val all = photos.filter { UsbCamera.dayOf(it) == day && (!onlyNew || UsbCamera.key(it) !in imported) }
+            val allOn = all.all { it.handle in selected }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                Text(it.dd.watermark.core.Meet.itDate(day) + " · ${all.size} foto", fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    val h = all.map { it.handle }.toSet()
+                    selected = if (allOn) selected - h else selected + h
+                }) { Text(if (allOn) "Deseleziona giorno" else "Seleziona giorno") }
+            }
+            dayList.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { p ->
+                        CameraThumb(s, p, p.handle in selected, UsbCamera.key(p) in imported, Modifier.weight(1f)) {
+                            selected = if (p.handle in selected) selected - p.handle else selected + p.handle
+                        }
                     }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         if (list.size > shown) TextButton(onClick = { shown += 60 }) { Text("Mostra altre (${list.size - shown})") }

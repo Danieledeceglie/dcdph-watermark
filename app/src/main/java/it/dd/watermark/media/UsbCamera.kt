@@ -91,13 +91,50 @@ object UsbCamera {
                 out += Photo(h, name, info.compressedSizeLong, info.dateCreated, storage)
             }
         }
-        return out.sortedByDescending { it.taken }
+        return out.sortedWith(compareByDescending<Photo> { it.taken }.thenByDescending { it.name })
     }
 
-    /** Anteprima incorporata dalla fotocamera (piccola, veloce). */
+    /** Rotazione EXIF letta dai primi 128 KB del file sulla scheda (le foto in verticale). */
+    fun orientation(s: Session, p: Photo): Int = runCatching {
+        val n = minOf(p.size, 131072L).toInt().coerceAtLeast(0)
+        if (n == 0) return@runCatching 0
+        val buf = ByteArray(n)
+        val read = s.mtp.getPartialObject(p.handle, 0, n.toLong(), buf)
+        if (read <= 0) return@runCatching 0
+        when (androidx.exifinterface.media.ExifInterface(java.io.ByteArrayInputStream(buf, 0, read.toInt()))
+            .getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
+            else -> 0
+        }
+    }.getOrDefault(0)
+
+    /** Anteprima incorporata dalla fotocamera (piccola, veloce), girata come la foto. */
     fun thumbnail(s: Session, p: Photo): Bitmap? = runCatching {
-        s.mtp.getThumbnail(p.handle)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        val b = s.mtp.getThumbnail(p.handle)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: return@runCatching null
+        val deg = orientation(s, p)
+        if (deg == 0) b else Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(deg.toFloat()) }, true)
     }.getOrNull()
+
+    /** Foto già presenti sul telefono (stesso nome e stessa dimensione in DCIM): non vanno copiate due volte. */
+    fun existing(ctx: Context): Map<String, Uri> {
+        val out = HashMap<String, Uri>()
+        runCatching {
+            ctx.contentResolver.query(MediaRepository.collection,
+                arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE),
+                "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("DCIM/%"), null)?.use { c ->
+                while (c.moveToNext()) {
+                    val name = c.getString(1) ?: continue
+                    out["${name.lowercase()}|${c.getLong(2)}"] =
+                        android.content.ContentUris.withAppendedId(MediaRepository.collection, c.getLong(0))
+                }
+            }
+        }
+        return out
+    }
+
+    fun sameFileKey(p: Photo) = "${p.name.lowercase()}|${p.size}"
 
     fun key(p: Photo) = "${p.name}|${p.size}|${p.taken}"
 
@@ -178,7 +215,8 @@ object UsbCamera {
     }
 
     /** Copia una foto dalla scheda alla Galleria del telefono; restituisce l'URI dell'originale importato. */
-    fun import(ctx: Context, s: Session, p: Photo): Uri? {
+    fun import(ctx: Context, s: Session, p: Photo, already: Map<String, Uri> = emptyMap()): Uri? {
+        already[sameFileKey(p)]?.let { return it }
         val resolver = ctx.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, p.name)
