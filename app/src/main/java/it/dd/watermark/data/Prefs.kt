@@ -123,6 +123,10 @@ class Prefs(context: Context) {
     var cameraCloud: Boolean
         get() = sp.getBoolean("camera_cloud", true)
         set(v) = sp.edit().putBoolean("camera_cloud", v).apply()
+    /** Dopo il caricamento su Nextcloud l'originale della reflex viene tolto dal telefono (resta solo sul cloud). */
+    var cameraCloudFreeSpace: Boolean
+        get() = sp.getBoolean("camera_cloud_free", false)
+        set(v) = sp.edit().putBoolean("camera_cloud_free", v).apply()
     var cameraCloudWifiOnly: Boolean
         get() = sp.getBoolean("camera_cloud_wifi", true)
         set(v) = sp.edit().putBoolean("camera_cloud_wifi", v).apply()

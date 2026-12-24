@@ -38,7 +38,11 @@ class CameraCloudWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
             val target = "${p.cameraCloudFolder}/$day"
             val r = if (it.dd.watermark.publish.CloudFolder.configured(ctx)) it.dd.watermark.publish.CloudFolder.upload(ctx, uri, target)
             else Publisher.uploadToDav(ctx, uri, target)
-            if (r.isSuccess) CameraCloud.done(ctx, u) else failed = true
+            if (r.isSuccess) {
+                CameraCloud.done(ctx, u)
+                // Solo per i file creati dall'app importando dalla reflex, e solo se l'hai scelto.
+                if (p.cameraCloudFreeSpace && row.first.startsWith("DCIM/", true)) runCatching { ctx.contentResolver.delete(uri, null, null) }
+            } else failed = true
         }
         return if (failed && runAttemptCount < 8) Result.retry() else Result.success()
     }

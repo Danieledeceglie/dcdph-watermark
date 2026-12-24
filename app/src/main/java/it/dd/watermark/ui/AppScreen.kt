@@ -728,6 +728,15 @@ private fun DriveSection(current: DriveSettings, vm: MainViewModel) {
             Text("Copia su Nextcloud le foto importate", Modifier.weight(1f))
             Switch(checked = camCloud, onCheckedChange = { camCloud = it; prefs.cameraCloud = it })
         }
+        var camFree by remember { mutableStateOf(prefs.cameraCloudFreeSpace) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Originali solo su Nextcloud")
+                Text("Dopo il caricamento l'originale importato col cavo viene tolto dal telefono: sul telefono restano le foto web di Camera Connect.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = camFree, onCheckedChange = { camFree = it; prefs.cameraCloudFreeSpace = it })
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Solo con Wi-Fi (niente consumo di giga)", Modifier.weight(1f))
             Switch(checked = camWifi, onCheckedChange = { camWifi = it; prefs.cameraCloudWifiOnly = it })
