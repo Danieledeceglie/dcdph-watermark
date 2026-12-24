@@ -29,12 +29,12 @@ class CameraCloudWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
         var failed = false
         for (u in CameraCloud.queue(ctx)) {
             val uri = Uri.parse(u)
-            val path = runCatching {
-                ctx.contentResolver.query(uri, arrayOf(MediaStore.Images.Media.RELATIVE_PATH), null, null, null)
-                    ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            val row = runCatching {
+                ctx.contentResolver.query(uri, arrayOf(MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.DATE_TAKEN), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) (c.getString(0) ?: "") to c.getLong(1) else null }
             }.getOrNull()
-            if (path == null) { CameraCloud.done(ctx, u); continue } // foto cancellata dal telefono
-            val day = path.trimEnd('/').substringAfterLast('/')
+            if (row == null) { CameraCloud.done(ctx, u); continue } // foto cancellata dal telefono
+            val day = CameraCloud.dayFolder(row.first, row.second)
             val target = "${p.cameraCloudFolder}/$day"
             val r = if (it.dd.watermark.publish.CloudFolder.configured(ctx)) it.dd.watermark.publish.CloudFolder.upload(ctx, uri, target)
             else Publisher.uploadToDav(ctx, uri, target)
@@ -79,4 +79,15 @@ object CameraCloud {
     }
 
     fun refresh(ctx: Context) { pending.value = queue(ctx).size }
+
+    /**
+     * Cartella del giorno sul cloud: il nome della cartella sul telefono (DCIM/<fotocamera>/<giorno o nome gara>/),
+     * oppure la data di scatto se la foto non è in una cartella per giorno.
+     */
+    fun dayFolder(relativePath: String, taken: Long): String {
+        val parts = relativePath.trim('/').split('/').filter { it.isNotBlank() }
+        if (parts.size >= 3 && parts[0].equals("DCIM", true)) return parts.last()
+        val t = if (taken > 0) taken else System.currentTimeMillis()
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ITALY).format(java.util.Date(t))
+    }
 }
