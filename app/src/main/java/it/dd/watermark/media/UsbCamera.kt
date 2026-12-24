@@ -80,11 +80,15 @@ object UsbCamera {
     }
 
     /** Tutti i JPEG presenti sulle schede, dal più recente. */
-    fun listPhotos(s: Session): List<Photo> {
+    fun listPhotos(s: Session, progress: (done: Int, total: Int) -> Unit = { _, _ -> }): List<Photo> {
         val out = ArrayList<Photo>()
-        for (storage in s.mtp.storageIds ?: IntArray(0)) {
-            val handles = s.mtp.getObjectHandles(storage, MtpConstants.FORMAT_EXIF_JPEG, 0) ?: continue
+        val all = (s.mtp.storageIds ?: IntArray(0)).map { st -> st to (s.mtp.getObjectHandles(st, MtpConstants.FORMAT_EXIF_JPEG, 0) ?: IntArray(0)) }
+        val total = all.sumOf { it.second.size }
+        var done = 0
+        progress(0, total)
+        for ((storage, handles) in all) {
             for (h in handles) {
+                if (++done % 25 == 0) progress(done, total)
                 val info = s.mtp.getObjectInfo(h) ?: continue
                 val name = info.name ?: continue
                 if (!name.endsWith(".jpg", true) && !name.endsWith(".jpeg", true)) continue

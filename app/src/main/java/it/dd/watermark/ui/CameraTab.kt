@@ -98,7 +98,15 @@ internal fun CameraTab(vm: MainViewModel) {
         val s = withContext(Dispatchers.IO) { mtpLock.withLock { UsbCamera.open(ctx, dev) } }
         if (s == null) { status = "Non riesco ad aprire la fotocamera. Spegnila e riaccendila, poi premi Riprova."; return@LaunchedEffect }
         session = s
-        photos = withContext(Dispatchers.IO) { mtpLock.withLock { runCatching { UsbCamera.listPhotos(s) }.getOrDefault(emptyList()) } }
+        photos = withContext(Dispatchers.IO) {
+            mtpLock.withLock {
+                runCatching {
+                    UsbCamera.listPhotos(s) { done, total ->
+                        status = if (total == 0) "Leggo la scheda…" else "Leggo la scheda… $done di $total foto"
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }
         // Già sul telefono (anche importate prima o in altro modo): segnate e non selezionate.
         val onPhone = withContext(Dispatchers.IO) { UsbCamera.existing(ctx) }
         val found = photos.filter { UsbCamera.sameFileKey(it) in onPhone }.map { UsbCamera.key(it) }
@@ -160,7 +168,14 @@ internal fun CameraTab(vm: MainViewModel) {
                 }
                 if (status.isBlank() || status.startsWith("Permesso") || status.startsWith("Non riesco"))
                     Button(onClick = { attempt++ }, colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White)) { Text("RIPROVA") }
-                else LinearProgressIndicator(Modifier.fillMaxWidth())
+                else {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (status.startsWith("Leggo")) {
+                        Text("Con molte foto ci vuole un po' (circa un minuto ogni 1000). Tieni la fotocamera accesa: se si spegne da sola, " +
+                            "aumenta lo spegnimento automatico nel menu della Canon.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { attempt++ }) { Text("Si è bloccato? Ricomincia") }
+                    }
+                }
             }
             return@Column
         }
