@@ -31,7 +31,7 @@ data class SiteRequest(
     val photos: Int, val date: String, val read: Boolean, val phone: String = "",
 )
 
-data class SiteAthlete(val name: String, val bib: String, val club: String, val race: String, val email: String, val event: String, val date: String, val phone: String = "")
+data class SiteAthlete(val name: String, val bib: String, val club: String, val race: String, val email: String, val event: String, val date: String, val phone: String = "", val link: String = "")
 
 /** Gestione del sito dall'app (api/dcd-app.php, API 2). Tutte le chiamate usano il token di collegamento. */
 object SiteApi {
@@ -81,6 +81,12 @@ object SiteApi {
     /** Campi: title, date, password, partner, cover, hidden ("1"/"0"). */
     suspend fun updateGallery(ctx: Context, slug: String, fields: Map<String, String>) = runCatching {
         post(ctx, "gallery_update", fields + ("slug" to slug)).getJSONObject("gallery").gallery()
+    }
+
+    /** Email a tutti gli iscritti con il loro link personale. Ritorna (inviate, senza email). */
+    suspend fun notifyAthletes(ctx: Context, slug: String) = runCatching {
+        val j = post(ctx, "notify_athletes", mapOf("slug" to slug))
+        j.optInt("sent") to j.optInt("without_email")
     }
 
     suspend fun deleteGallery(ctx: Context, slug: String) = runCatching {
@@ -138,7 +144,7 @@ object SiteApi {
         (0 until a.length()).map { i ->
             a.getJSONObject(i).let { o ->
                 SiteAthlete(o.optString("name"), o.optString("bib"), o.optString("club"), o.optString("race"),
-                    o.optString("email"), o.optString("event"), o.optString("date"), o.optString("phone"))
+                    o.optString("email"), o.optString("event"), o.optString("date"), o.optString("phone"), o.optString("link"))
             }
         }
     }

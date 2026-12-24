@@ -346,12 +346,22 @@ private fun GalleryPage(vm: MainViewModel, ui: UiState, slug: String, go: (SiteP
         ) { Text("SALVA", fontWeight = FontWeight.Black) }
     }
 
-    Section("Atleti iscritti (${athletes?.size ?: 0})", "Chi è entrato nella galleria con nome e pettorale.") {
+    Section("Atleti iscritti (${athletes?.size ?: 0})",
+        "Si iscrivono dalla pagina della galleria anche senza password. Quando le foto sono pronte mandagli il link personale: entrano senza password.") {
         val a = athletes
         when {
             a == null -> Loading()
             a.isEmpty() -> Empty("Ancora nessuno.")
-            else -> a.take(100).forEach { AthleteRow(it) }
+            else -> {
+                if (a.any { it.email.isNotBlank() }) OutlinedButton(onClick = {
+                    scope.launch {
+                        SiteApi.notifyAthletes(ctx, gal.slug).onSuccess { (sent, none) ->
+                            vm.toast("Email inviate: $sent" + if (none > 0) " · $none senza email: mandagli il link su WhatsApp" else "")
+                        }.onFailure { vm.toast(it.message ?: "Errore") }
+                    }
+                }) { Text("Avvisa tutti via email: foto pronte") }
+                a.take(150).forEach { AthleteRow(it, gal.title) }
+            }
         }
     }
 
@@ -361,11 +371,23 @@ private fun GalleryPage(vm: MainViewModel, ui: UiState, slug: String, go: (SiteP
 }
 
 @Composable
-private fun AthleteRow(a: SiteAthlete) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(listOf(a.name, a.bib.takeIf { it.isNotBlank() }?.let { "#$it" }).filterNotNull().joinToString(" · "), fontWeight = FontWeight.Bold)
-        Text(listOf(a.club, a.race, a.email, a.phone).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun AthleteRow(a: SiteAthlete, title: String) {
+    val ctx = LocalContext.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(listOf(a.name, a.bib.takeIf { it.isNotBlank() }?.let { "#$it" }).filterNotNull().joinToString(" · "), fontWeight = FontWeight.Bold)
+            Text(listOf(a.club, a.race, a.email, a.phone).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (a.link.isNotBlank()) TextButton(onClick = {
+            val first = a.name.trim().split(" ").firstOrNull().orEmpty()
+            val text = "Ciao $first! Le foto di \"$title\" sono pronte. Apri il tuo link personale per vederle subito, senza password: ${a.link}\n— Daniele de Ceglie"
+            val digits = a.phone.filter { it.isDigit() }
+            runCatching {
+                if (digits.length >= 10) ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(text))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                else ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Invia il link a ${a.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }) { Text(if (a.phone.isNotBlank()) "WhatsApp" else "Invia link") }
     }
 }
 
