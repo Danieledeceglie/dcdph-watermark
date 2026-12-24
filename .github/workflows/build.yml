@@ -23,6 +23,7 @@ jobs:
       - name: Test, lint e build
         env:
           DCD_KEYSTORE_PASSWORD: ${{ secrets.DCD_KEYSTORE_PASSWORD }}
+          SKIP_SCREENSHOTS: "1"
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleRelease

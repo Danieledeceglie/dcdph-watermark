@@ -49,7 +49,11 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.systemProperty("roborazzi.test.record", "true") }
+            all {
+                it.systemProperty("roborazzi.test.record", "true")
+                // Gli screenshot girano nel job dedicato: qui niente download di Robolectric che a volte fallisce.
+                if (System.getenv("SKIP_SCREENSHOTS") == "1") it.exclude("**/ScreenshotTest*")
+            }
         }
     }
     lint {
