@@ -156,9 +156,13 @@ object Publisher {
             val req = Request.Builder().url(url).header("Authorization", auth(p)).header("Depth", "0")
                 .method("PROPFIND", body).build()
             client.newCall(req).execute().use { r ->
-                val why = runCatching { Regex("<s:message>(.*?)</s:message>", RegexOption.DOT_MATCHES_ALL)
-                    .find(r.body?.string().orEmpty())?.groupValues?.get(1)?.trim()?.take(160) }.getOrNull()
-                    ?.let { " — server: $it" } ?: ""
+                val raw = runCatching { r.body?.string().orEmpty() }.getOrDefault("")
+                val msg = Regex("<s:message>(.*?)</s:message>", RegexOption.DOT_MATCHES_ALL).find(raw)?.groupValues?.get(1)
+                    ?: Regex("<title>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(raw)?.groupValues?.get(1)
+                    ?: raw.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(120).ifBlank { null }
+                val shortPw = p.drivePass.trim().length < 25
+                val why = (msg?.trim()?.take(160)?.let { " — server: $it" } ?: "") +
+                    if (shortPw && r.code in setOf(401, 403)) ". La password per app di Nextcloud è lunga (5 gruppi di lettere separati da trattini): forse hai messo la password con cui entri" else ""
                 when (r.code) {
                     207, 200 -> "Collegato: le foto andranno in ${p.driveFolder}"
                     401 -> error("nome utente o password per app non accettati (401). Crea una nuova password per app e incollala" + why)
