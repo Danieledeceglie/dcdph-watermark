@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Solo per l'aggiornamento automatico da GitHub: l'elaborazione delle foto resta offline -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Reflex collegata con cavo USB-C (facoltativo: l'app funziona anche senza) -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
@@ -55,6 +57,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dcdwatermark" android:host="connect" />
             </intent-filter>
+            <!-- Quando si collega la Canon con il cavo, il telefono propone di aprire l'app -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_camera_filter" />
         </activity>
 
         <service

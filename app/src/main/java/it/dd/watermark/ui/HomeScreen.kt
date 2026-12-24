@@ -56,6 +56,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -147,6 +148,7 @@ internal fun HomeTab(
 
     val main = listOf(
         HomeAction(null, "Elabora", "Modifica · tagga · logo", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
+        HomeAction(Tab.CAMERA, "Reflex USB", "Scarica dalla Canon col cavo", Icons.Rounded.CameraAlt),
         HomeAction(Tab.SHARE, "Tagga e invia", "WhatsApp · sito · Drive", Icons.AutoMirrored.Rounded.Send),
         HomeAction(Tab.WATERMARK, "Logo e stile", ui.activeLogo?.removeSuffix(".png") ?: "Scegli il logo",
             Icons.Rounded.Palette, warn = ui.logo == null),
@@ -483,6 +485,7 @@ internal fun MoreTab(ui: UiState, perm: Int, onNewPhotos: () -> Unit, onFigurine
     val groups = listOf(
         "Foto" to listOf(
             HomeAction(null, "Elabora", "Seleziona foto, modifica, tagga e salva", Icons.Rounded.AddPhotoAlternate, onClick = onNewPhotos),
+            HomeAction(Tab.CAMERA, "Reflex USB", "Scarica le foto dalla Canon col cavo USB-C", Icons.Rounded.CameraAlt),
             HomeAction(null, "Figurine", "Paolo Sasso · Exprivia DAI Optical", Icons.Rounded.Style, onClick = onFigurine),
             HomeAction(Tab.BATCH, "Elabora album interi", "Logo su tutte le foto di un album", Icons.Rounded.Collections),
             HomeAction(null, "Riordina la galleria", "Originali separati, doppioni nel cestino", Icons.Rounded.CleaningServices) { tidy = true },

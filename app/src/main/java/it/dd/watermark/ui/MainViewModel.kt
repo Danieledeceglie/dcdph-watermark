@@ -269,6 +269,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrNull()
 
+    /** Album creati da Canon Camera Connect (foto arrivate dalla reflex via Wi-Fi/Bluetooth). */
+    fun canonAlbums(): List<AlbumUi> = _ui.value.albums.filter {
+        Regex("canon|camera ?connect|\\beos\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.album.relativePath + " " + it.album.name)
+    }
+
+    /** Aggiunge gli album Canon a quelli controllati dall'automatico; restituisce quanti sono. */
+    fun addCanonSources(): Int {
+        val canon = canonAlbums().map { it.album.bucketId }
+        if (canon.isEmpty()) return 0
+        prefs.sourceBuckets = prefs.sourceBuckets + canon
+        _ui.update { it.copy(sources = prefs.sourceBuckets) }
+        return canon.size
+    }
+
     fun toggleSource(bucketId: String) {
         val s = prefs.sourceBuckets.toMutableSet()
         if (!s.add(bucketId)) s.remove(bucketId)

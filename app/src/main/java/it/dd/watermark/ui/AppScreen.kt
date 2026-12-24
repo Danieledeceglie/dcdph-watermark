@@ -126,7 +126,7 @@ import kotlin.math.roundToInt
 
 internal enum class Tab(val label: String) {
     HOME("Home"), WATERMARK("Logo e stile"), AUTO("Automatico"), BATCH("Elabora foto"), SHARE("Tagga e invia"),
-    HISTORY("Storico"), HYPEROS("Configura HyperOS"), SETTINGS("Impostazioni"), SITE("Il mio sito"), MORE("Altro");
+    HISTORY("Storico"), CAMERA("Reflex USB"), HYPEROS("Configura HyperOS"), SETTINGS("Impostazioni"), SITE("Il mio sito"), MORE("Altro");
 
     /** Pagine raggiungibili dalla barra in basso: niente freccia indietro. */
     val isRoot get() = this == HOME || this == SHARE || this == SITE || this == MORE
@@ -145,6 +145,8 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { perm++ }
     LaunchedEffect(perm) { vm.onPermissionsChanged(SystemHelpers.hasFullMediaAccess(ctx)) }
     LaunchedEffect(Unit) { vm.checkUpdates(manual = false) }
+    val usbAttached by it.dd.watermark.media.UsbCamera.attached.collectAsStateWithLifecycle()
+    LaunchedEffect(usbAttached) { if (usbAttached > 0) tab = Tab.CAMERA }
     LaunchedEffect(Unit) {
         if (ui.onboardingDone && !SystemHelpers.hasFullMediaAccess(ctx)) permLauncher.launch(SystemHelpers.requestedPermissions())
     }
@@ -247,6 +249,7 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
                     Tab.BATCH -> item { BatchTab(vm, ui, engine, hasMedia) }
                     Tab.SHARE -> item { ShareTab(vm, ui) }
                     Tab.HISTORY -> item { HistoryTab(vm, ui) }
+                    Tab.CAMERA -> { item { CameraTab(vm) }; item { WirelessCanonCard(vm, ui) { tab = Tab.AUTO } } }
                     Tab.HYPEROS -> item { HyperOsTab(perm) }
                     Tab.SETTINGS -> item { SettingsTab(vm, ui) }
                     Tab.SITE -> item { SiteTab(vm, ui) { tab = it } }

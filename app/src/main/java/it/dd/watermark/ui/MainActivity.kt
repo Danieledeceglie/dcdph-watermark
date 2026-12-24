@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         link.value = intent.data
+        if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) it.dd.watermark.media.UsbCamera.attached.value++
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         link.value = intent?.data
+        if (intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) it.dd.watermark.media.UsbCamera.attached.value++
         setContent {
             val vm: MainViewModel = viewModel()
             val ui by vm.ui.collectAsStateWithLifecycle()

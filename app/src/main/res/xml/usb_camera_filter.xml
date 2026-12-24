@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Macchine fotografiche USB (classe 6 "Still Image", protocollo PTP): Canon EOS e simili -->
+<resources>
+    <usb-device class="6" />
+    <usb-device vendor-id="1193" />
+</resources>

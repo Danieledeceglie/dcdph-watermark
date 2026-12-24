@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Pagine elencate in "Altro": il tasto indietro riporta lì. */
-internal val MORE_TABS = setOf(Tab.WATERMARK, Tab.AUTO, Tab.BATCH, Tab.HISTORY, Tab.HYPEROS, Tab.SETTINGS)
+internal val MORE_TABS = setOf(Tab.WATERMARK, Tab.AUTO, Tab.BATCH, Tab.HISTORY, Tab.CAMERA, Tab.HYPEROS, Tab.SETTINGS)
 
 /** Barra in basso: Home · Galleria · Elabora · Sito · Altro. */
 @Composable
