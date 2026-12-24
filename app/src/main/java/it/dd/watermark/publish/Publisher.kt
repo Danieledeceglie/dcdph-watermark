@@ -95,7 +95,7 @@ object Publisher {
      * L'immagine viene sempre ricodificata: sul sito non finiscono EXIF e coordinate GPS.
      * @param eventSlug null = Portfolio
      */
-    suspend fun publishToSite(ctx: Context, photo: Uri, eventSlug: String?, subject: String, caption: String): Result<String> =
+    suspend fun publishToSite(ctx: Context, photo: Uri, eventSlug: String?, subject: String, caption: String, category: String = ""): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val p = Prefs(ctx)
@@ -109,6 +109,7 @@ object Publisher {
                     .apply { if (eventSlug != null) addFormDataPart("slug", eventSlug) }
                     .addFormDataPart("subject", subject)
                     .addFormDataPart("caption", caption)
+                    .addFormDataPart("category", category.trim())
                     .addFormDataPart("photo", "photo.jpg", file.asRequestBody(jpeg))
                     .build()
                 val req = Request.Builder().url(api(p, "upload")).header("X-DCD-Token", p.siteToken).post(body).build()

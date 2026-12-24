@@ -64,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -372,6 +373,8 @@ private fun PhotosPage(vm: MainViewModel, scopeName: String, go: (SitePage?) -> 
     var open by remember { mutableStateOf<SitePhoto?>(null) }
     var shown by remember { mutableIntStateOf(60) }
     var uploading by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var category by rememberSaveable { mutableStateOf("") }
+    var caption by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { SiteApi.galleries(ctx).onSuccess { galleries = it } }
     LaunchedEffect(scope, reload) {
         photos = null; shown = 60
@@ -383,7 +386,8 @@ private fun PhotosPage(vm: MainViewModel, scopeName: String, go: (SitePage?) -> 
             var ok = 0
             uris.forEachIndexed { i, u ->
                 uploading = i to uris.size
-                Publisher.publishToSite(ctx, u, scope.takeIf { it != SiteApi.PORTFOLIO }, "", "").onSuccess { ok++ }
+                val pf = scope == SiteApi.PORTFOLIO
+                Publisher.publishToSite(ctx, u, scope.takeIf { !pf }, "", if (pf) caption else "", if (pf) category else "").onSuccess { ok++ }
                     .onFailure { vm.toast(it.message ?: "Errore") }
             }
             uploading = null
@@ -395,6 +399,18 @@ private fun PhotosPage(vm: MainViewModel, scopeName: String, go: (SitePage?) -> 
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(scope == SiteApi.PORTFOLIO, { scope = SiteApi.PORTFOLIO }, label = { Text("Portfolio") })
         galleries.forEach { g -> FilterChip(scope == g.slug, { scope = g.slug }, label = { Text(g.title, maxLines = 1) }) }
+    }
+    if (scope == SiteApi.PORTFOLIO) {
+        OutlinedTextField(category, { category = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Categoria (facoltativa)") }, placeholder = { Text("es. Atletica · Open day · Ritratti") })
+        val known = remember(photos) { listOf("Atletica", "Open day", "Ritratti", "Eventi") }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            known.forEach { c -> FilterChip(category == c, { category = if (category == c) "" else c }, label = { Text(c) }) }
+        }
+        OutlinedTextField(caption, { caption = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Didascalia (facoltativa)") }, placeholder = { Text("es. Regionali indoor, Ancona") })
+        Text("Sul sito il Portfolio mostra i filtri per categoria quando ce ne sono almeno due.", fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Button(
         enabled = uploading == null,
