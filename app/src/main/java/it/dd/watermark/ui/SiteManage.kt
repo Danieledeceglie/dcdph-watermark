@@ -313,6 +313,15 @@ private fun GalleryPage(vm: MainViewModel, ui: UiState, slug: String, go: (SiteP
             Switch(!gal.hidden, { visible -> save(mapOf("hidden" to if (visible) "0" else "1"), if (visible) "Galleria visibile" else "Galleria nascosta") },
                 enabled = !busy)
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (gal.isPublic) "Pubblica" else "Privata (con password)", fontWeight = FontWeight.Bold)
+                Text(if (gal.isPublic) "Chiunque vede le foto senza password. Per gli originali servono comunque nome, email e cellulare."
+                else "Per entrare servono la password della galleria e i dati dell'atleta.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(gal.isPublic, { pub -> save(mapOf("public" to if (pub) "1" else "0"), if (pub) "Galleria pubblica" else "Galleria privata") },
+                enabled = !busy)
+        }
     }
 
     Section("Dati della galleria") {

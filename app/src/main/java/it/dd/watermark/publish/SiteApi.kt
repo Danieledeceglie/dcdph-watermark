@@ -20,6 +20,8 @@ data class SiteOverview(
 data class SiteGallery(
     val slug: String, val title: String, val date: String, val partner: String, val password: String,
     val hidden: Boolean, val cover: String, val photos: Int, val athletes: Int, val page: String,
+    /** Pubblica: si vede senza password. */
+    val isPublic: Boolean = false,
 )
 
 data class SitePhoto(val file: String, val tags: String)
@@ -62,6 +64,7 @@ object SiteApi {
     private fun JSONObject.gallery() = SiteGallery(
         getString("slug"), optString("title"), optString("date"), optString("partner"), optString("password"),
         optBoolean("hidden"), optString("cover"), optInt("photos"), optInt("athletes"), optString("page"),
+        optBoolean("public"),
     )
 
     suspend fun overview(ctx: Context) = runCatching {
