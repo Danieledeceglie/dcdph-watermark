@@ -55,6 +55,15 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
     var editing by remember { mutableStateOf<String?>(null) }
     var bulk by remember { mutableStateOf(false) }
     var bulkText by remember { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Un file di testo o CSV (es. elenco atleti ricevuto dalla società) finisce nella casella "Incolla elenco".
+    val pickFile = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.onSuccess { text -> bulkText = text.removePrefix("\uFEFF").trim(); bulk = true }
+            .onFailure { vm.toast("Non riesco a leggere il file") }
+    }
 
     fun clear() { name = ""; bib = ""; team = ""; editing = null }
 
@@ -136,6 +145,13 @@ internal fun TagListsSection(vm: MainViewModel, lists: TagLists) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { bulk = true }) { Text("Incolla elenco") }
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { pickFile.launch(arrayOf("text/*", "application/csv", "application/octet-stream")) }) { Text("Importa da file") }
+                if (kind == ListKind.RACES) TextButton(onClick = {
+                    vm.updateTagLists { l -> STANDARD_RACES.fold(l) { acc, r -> acc.withRace(r) } }
+                    vm.toast("Gare di atletica aggiunte (${STANDARD_RACES.size})")
+                }) { Text("Carica gare di atletica") }
             }
         } else {
             OutlinedTextField(
@@ -307,3 +323,11 @@ private fun EntriesEditor(vm: MainViewModel, lists: TagLists, m: Meet) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Specialità di atletica per Ragazzi, Cadetti e Allievi (pista, indoor e cross). */
+internal val STANDARD_RACES = listOf(
+    "60 m", "80 m", "100 m", "200 m", "300 m", "400 m", "600 m", "800 m", "1000 m", "1500 m", "2000 m", "3000 m",
+    "60 hs", "80 hs", "100 hs", "110 hs", "200 hs", "300 hs", "400 hs", "1200 siepi", "2000 siepi",
+    "Alto", "Asta", "Lungo", "Triplo", "Peso", "Disco", "Martello", "Giavellotto", "Vortex", "Marcia",
+    "4x100", "4x400", "3x1000", "Pentathlon", "Esathlon", "Eptathlon", "Decathlon", "Cross",
+)
