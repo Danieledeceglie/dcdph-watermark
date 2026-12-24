@@ -18,7 +18,8 @@ import kotlin.math.roundToInt
 /** Società per cui si fanno le figurine: colore, logo e scritte. */
 enum class FigurinaClub(val label: String, val title: String, val subtitle: String, val color: Int, val logoAsset: String) {
     PAOLO_SASSO("Paolo Sasso", "POLISPORTIVA PAOLO SASSO", "\"Cresciamo nello Sport\"", 0xFFC41626.toInt(), "figurine/paolo_sasso.png"),
-    EXPRIVIA("Exprivia DAI Optical", "A.A. EXPRIVIA DAI OPTICAL", "Molfetta", 0xFF125EAA.toInt(), "figurine/exprivia.png");
+    EXPRIVIA("Exprivia DAI Optical", "A.A. EXPRIVIA DAI OPTICAL", "Molfetta", 0xFF125EAA.toInt(), "figurine/exprivia.png"),
+    ATLETICA_PUGLIA("Atletica Puglia", "ATLETICA PUGLIA", "", 0xFFC41626.toInt(), "figurine/atletica_puglia.png");
 
     companion object {
         /** Sceglie la società dal tag Società, se la riconosce. */
@@ -27,6 +28,7 @@ enum class FigurinaClub(val label: String, val title: String, val subtitle: Stri
             return when {
                 "exprivia" in t || "dai optical" in t || t.trim() == "dai" -> EXPRIVIA
                 "sasso" in t -> PAOLO_SASSO
+                "atletica puglia" in t -> ATLETICA_PUGLIA
                 else -> null
             }
         }
@@ -130,7 +132,7 @@ object FigurinaRenderer {
         val tx = pad + lw + short * 0.025f
         text.typeface = a.bold; text.textAlign = Paint.Align.LEFT
         fit(text, spec.club.title, w * 0.70f - tx, thick * 0.42f)
-        if (spec.subtitle) {
+        if (spec.subtitle && spec.club.subtitle.isNotBlank()) {
             c.drawText(spec.club.title, tx, center(text, thick * 0.36f), text)
             val s0 = text.textSize
             text.typeface = a.script; text.textSize = s0 * 0.8f

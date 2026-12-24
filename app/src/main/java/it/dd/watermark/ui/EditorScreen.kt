@@ -955,7 +955,7 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
         OutlinedTextField(item.date, { v -> vm.updateItem { it.copy(date = v) } }, singleLine = true, colors = fieldColors(),
             label = { Text("Data") }, modifier = Modifier.weight(1f))
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    if (item.club.subtitle.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Mostra \"${item.club.subtitle.trim('"')}\"", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f))
         Switch(item.slogan, { v -> vm.updateItem { it.copy(slogan = v) } },

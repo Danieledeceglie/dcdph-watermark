@@ -89,4 +89,16 @@ class ScreenshotTest {
         compose.onNodeWithText("LOGO").performClick(); shot("33_logo")
         compose.onNodeWithText("FIGURINA").performClick(); shot("34_figurina")
     }
+
+    /** Cornici delle figurine su sfondo trasparente, per gli esempi da mostrare prima di approvare. */
+    @Test fun figurineCornici() {
+        val a = it.dd.watermark.core.FigurinaRenderer.assets(app)
+        java.io.File(out).mkdirs()
+        it.dd.watermark.core.FigurinaClub.entries.forEach { club ->
+            val bmp = android.graphics.Bitmap.createBitmap(1470, 1950, android.graphics.Bitmap.Config.ARGB_8888)
+            it.dd.watermark.core.FigurinaRenderer.draw(bmp, it.dd.watermark.core.FigurinaSpec(enabled = true, club = club,
+                name = "Marco Rossi", race = "80 m", time = "10\"45", date = "21/12/2026"), a)
+            java.io.FileOutputStream("$out/fig_${club.name.lowercase()}.png").use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
 }
