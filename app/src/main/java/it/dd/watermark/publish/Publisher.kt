@@ -164,11 +164,27 @@ object Publisher {
     }
 
     /** Copia a piena risoluzione (con EXIF) nella cartella scelta, creandola se manca. */
-    suspend fun saveToDrive(ctx: Context, photo: Uri): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun saveToDrive(ctx: Context, photo: Uri): Result<String> = uploadToDav(ctx, photo, Prefs(ctx).driveFolder)
+
+    fun davConfigured(ctx: Context): Boolean = Prefs(ctx).let { it.driveUrl.isNotBlank() && it.driveUser.isNotBlank() }
+
+    /** Rinomina una cartella sul cloud (WebDAV MOVE). false se non esiste ancora o non riesce. */
+    suspend fun moveDav(ctx: Context, from: String, to: String): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val p = Prefs(ctx)
-            check(p.driveUrl.isNotBlank() && p.driveUser.isNotBlank()) { "configura Aruba Drive in Impostazioni" }
-            for (folder in Endpoints.davFolderChain(p.driveUrl, p.driveFolder)) {
+            val req = Request.Builder().url(Endpoints.davFolder(p.driveUrl, from)).header("Authorization", auth(p))
+                .header("Destination", Endpoints.davFolder(p.driveUrl, to)).header("Overwrite", "F")
+                .method("MOVE", null).build()
+            client.newCall(req).execute().use { it.code in 200..299 }
+        }.getOrDefault(false)
+    }
+
+    /** Copia a piena risoluzione nella cartella [targetFolder] del cloud (Aruba Drive / Nextcloud), creandola se manca. */
+    suspend fun uploadToDav(ctx: Context, photo: Uri, targetFolder: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val p = Prefs(ctx)
+            check(p.driveUrl.isNotBlank() && p.driveUser.isNotBlank()) { "configura il cloud (Drive/Nextcloud) in Impostazioni" }
+            for (folder in Endpoints.davFolderChain(p.driveUrl, targetFolder)) {
                 val mk = Request.Builder().url(folder).header("Authorization", auth(p))
                     .method("MKCOL", null).build()
                 client.newCall(mk).execute().use { r ->
@@ -185,12 +201,12 @@ object Publisher {
                     ctx.contentResolver.openInputStream(photo)!!.source().use { sink.writeAll(it) }
                 }
             }
-            val url = Endpoints.davFile(p.driveUrl, p.driveFolder, name)
+            val url = Endpoints.davFile(p.driveUrl, targetFolder, name)
             val put = Request.Builder().url(url).header("Authorization", auth(p)).put(body).build()
             client.newCall(put).execute().use { r ->
                 if (r.code !in 200..299) error(if (r.code == 401) "utente o password per app errati" else "caricamento fallito (${r.code})")
             }
-            "${p.driveFolder.trim('/')}/$name"
+            "${targetFolder.trim('/')}/$name"
         }
     }
 

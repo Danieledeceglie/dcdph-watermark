@@ -662,8 +662,14 @@ private fun DriveSection(current: DriveSettings, vm: MainViewModel) {
     var user by rememberSaveable(current.user) { mutableStateOf(current.user) }
     var pass by rememberSaveable(current.pass) { mutableStateOf(current.pass) }
     var folder by rememberSaveable(current.folder) { mutableStateOf(current.folder) }
-    Section("Aruba Drive",
-        "Indirizzo WebDAV (nel Drive web: Impostazioni file, in basso a sinistra), nome utente e una password per app " +
+    val ctx = LocalContext.current
+    val prefs = remember { it.dd.watermark.data.Prefs(ctx) }
+    var camCloud by remember { mutableStateOf(prefs.cameraCloud) }
+    var camWifi by remember { mutableStateOf(prefs.cameraCloudWifiOnly) }
+    var camFolder by rememberSaveable { mutableStateOf(prefs.cameraCloudFolder) }
+    Section("Cloud: Nextcloud / Aruba Drive",
+        "Indirizzo WebDAV: in Nextcloud lo trovi in File → Impostazioni file (in basso a sinistra), di solito " +
+            "https://<server>/remote.php/dav/files/<utente>/. Usa il nome utente e una password per app " +
             "(Impostazioni personali → Sicurezza). Le foto vengono salvate a piena risoluzione.") {
         OutlinedTextField(url, { url = it }, label = { Text("Indirizzo WebDAV") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
@@ -674,6 +680,19 @@ private fun DriveSection(current: DriveSettings, vm: MainViewModel) {
             modifier = Modifier.fillMaxWidth())
         Button(onClick = { vm.saveDrive(DriveSettings(url, user, pass, folder)); vm.testDrive() },
             enabled = url.isNotBlank() && user.isNotBlank() && pass.isNotBlank()) { Text("Salva e prova") }
+        Spacer(Modifier.height(8.dp))
+        Text("Originali della reflex", fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Copia su Nextcloud le foto importate", Modifier.weight(1f))
+            Switch(checked = camCloud, onCheckedChange = { camCloud = it; prefs.cameraCloud = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Solo con Wi-Fi (niente consumo di giga)", Modifier.weight(1f))
+            Switch(checked = camWifi, onCheckedChange = { camWifi = it; prefs.cameraCloudWifiOnly = it })
+        }
+        OutlinedTextField(camFolder, { camFolder = it; prefs.cameraCloudFolder = it },
+            label = { Text("Cartella su Nextcloud per gli originali") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Hint("Dentro questa cartella ne viene creata una per giorno, con lo stesso nome della cartella sul telefono.")
     }
 }
 

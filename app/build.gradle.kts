@@ -12,9 +12,9 @@ android {
         applicationId = "it.dd.watermark"
         minSdk = 29
         targetSdk = 35
-        versionCode = 38
+        versionCode = 39
         buildConfigField("String", "UPDATE_REPO", "\"Danieledeceglie/dcdph-watermark\"")
-        versionName = "1.17.0"
+        versionName = "1.18.0"
     }
 
     // Firma: il keystore nel repository è cifrato; la password arriva solo dal Secret GitHub DCD_KEYSTORE_PASSWORD.

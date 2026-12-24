@@ -119,10 +119,14 @@ internal fun CameraTab(vm: MainViewModel) {
             imported = importedKeys(ctx)
             selected = emptySet()
             val failed = list.size - uris.size
+            val prefs = it.dd.watermark.data.Prefs(ctx)
+            val cloud = prefs.cameraCloud && it.dd.watermark.publish.Publisher.davConfigured(ctx)
+            if (cloud) it.dd.watermark.service.CameraCloud.enqueue(ctx, uris)
             val days = list.map { UsbCamera.dayOf(it) }.distinct().size
             vm.toast("${uris.size} foto copiate in ${UsbCamera.cameraFolder(s).trimEnd('/')}, " +
                 (if (days == 1) "cartella ${UsbCamera.dayOf(list.first())}" else "$days cartelle per data") +
-                if (failed > 0) " · $failed non riuscite" else "")
+                (if (failed > 0) " · $failed non riuscite" else "") +
+                (if (cloud) " · copia su Nextcloud " + (if (prefs.cameraCloudWifiOnly) "appena c'è Wi-Fi" else "in corso") else ""))
             UsbCamera.imports.value++
             if (edit && uris.isNotEmpty()) vm.startEditor(uris.take(50))
         }
@@ -249,6 +253,8 @@ internal fun CameraFoldersCard(vm: MainViewModel) {
     var folders by remember { mutableStateOf<List<UsbCamera.Folder>>(emptyList()) }
     var reload by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<UsbCamera.Folder?>(null) }
+    val cloudPending by it.dd.watermark.service.CameraCloud.pending.collectAsState()
+    LaunchedEffect(Unit) { it.dd.watermark.service.CameraCloud.refresh(ctx) }
     LaunchedEffect(imports, reload) { folders = withContext(Dispatchers.IO) { runCatching { UsbCamera.folders(ctx) }.getOrDefault(emptyList()) } }
     if (folders.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(top = 18.dp).clip(RoundedCornerShape(20.dp))
@@ -257,6 +263,12 @@ internal fun CameraFoldersCard(vm: MainViewModel) {
         Text("CARTELLE IMPORTATE", fontWeight = FontWeight.Black, letterSpacing = 1.sp)
         Text("Una cartella per giorno di scatto. Rinominala con il nome della gara: le foto importate dopo per lo stesso giorno finiscono lì.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val prefs = remember { it.dd.watermark.data.Prefs(ctx) }
+        if (prefs.cameraCloud && it.dd.watermark.publish.Publisher.davConfigured(ctx))
+            Text(if (cloudPending > 0) "Nextcloud: $cloudPending foto in attesa di caricamento${if (prefs.cameraCloudWifiOnly) " (solo Wi-Fi)" else ""}"
+                else "Nextcloud: tutto copiato in «${prefs.cameraCloudFolder}»", fontSize = 12.sp, color = Pista.Red)
+        else Text("Per copiare gli originali anche su Nextcloud, configura il cloud in Impostazioni.", fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         folders.forEach { f ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
@@ -285,6 +297,11 @@ internal fun CameraFoldersCard(vm: MainViewModel) {
                     editing = null
                     cs.launch {
                         val n = withContext(Dispatchers.IO) { UsbCamera.renameFolder(ctx, f, target) }
+                        val pr = it.dd.watermark.data.Prefs(ctx)
+                        if (n > 0 && it.dd.watermark.publish.Publisher.davConfigured(ctx)) {
+                            val newName = UsbCamera.folders(ctx).firstOrNull { it.count > 0 && it.path.endsWith("/" + target.trim() + "/", true) }?.name ?: target.trim()
+                            it.dd.watermark.publish.Publisher.moveDav(ctx, "${pr.cameraCloudFolder}/${f.name}", "${pr.cameraCloudFolder}/$newName")
+                        }
                         vm.toast(if (n > 0) "Cartella rinominata ($n foto)" else "Non sono riuscito a rinominare la cartella")
                         reload++
                     }

@@ -114,6 +114,18 @@ class Prefs(context: Context) {
         get() = sp.getString("drive_folder", "DCD Watermark") ?: "DCD Watermark"
         set(v) = sp.edit().putString("drive_folder", v.trim().ifEmpty { "DCD Watermark" }).apply()
 
+    /** Originali importati dalla reflex: copiali anche sul cloud (Nextcloud / Aruba Drive). */
+    var cameraCloud: Boolean
+        get() = sp.getBoolean("camera_cloud", true)
+        set(v) = sp.edit().putBoolean("camera_cloud", v).apply()
+    var cameraCloudWifiOnly: Boolean
+        get() = sp.getBoolean("camera_cloud_wifi", true)
+        set(v) = sp.edit().putBoolean("camera_cloud_wifi", v).apply()
+    /** Cartella sul cloud per gli originali della reflex; dentro, una sottocartella per giorno (o nome scelto). */
+    var cameraCloudFolder: String
+        get() = sp.getString("camera_cloud_folder", "Foto reflex") ?: "Foto reflex"
+        set(v) = sp.edit().putString("camera_cloud_folder", v.trim().trim('/').ifEmpty { "Foto reflex" }).apply()
+
     /** Primo avvio guidato completato. */
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
