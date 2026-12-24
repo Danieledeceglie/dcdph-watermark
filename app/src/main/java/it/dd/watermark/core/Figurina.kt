@@ -16,10 +16,14 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Società per cui si fanno le figurine: colore, logo e scritte. */
-enum class FigurinaClub(val label: String, val title: String, val subtitle: String, val color: Int, val logoAsset: String) {
+/**
+ * [mirror] = impaginazione "a specchio": fascia spessa in alto a destra con stemma e nome dell'atleta,
+ * fascia spessa in basso a sinistra con posizione · gara · misura e luogo / data.
+ */
+enum class FigurinaClub(val label: String, val title: String, val subtitle: String, val color: Int, val logoAsset: String, val mirror: Boolean = false) {
     PAOLO_SASSO("Paolo Sasso", "POLISPORTIVA PAOLO SASSO", "\"Cresciamo nello Sport\"", 0xFFC41626.toInt(), "figurine/paolo_sasso.png"),
     EXPRIVIA("Exprivia DAI Optical", "A.A. EXPRIVIA DAI OPTICAL", "Molfetta", 0xFF125EAA.toInt(), "figurine/exprivia.png"),
-    ATLETICA_PUGLIA("Atletica Puglia", "ATLETICA PUGLIA", "", 0xFFC41626.toInt(), "figurine/atletica_puglia.png");
+    ATLETICA_PUGLIA("Atletica Puglia", "ATLETICA PUGLIA", "", 0xFFC41626.toInt(), "figurine/atletica_puglia.png", mirror = true);
 
     companion object {
         /** Sceglie la società dal tag Società, se la riconosce. */
@@ -47,6 +51,9 @@ data class FigurinaSpec(
     val time: String = "",
     val date: String = "",
     val subtitle: Boolean = true,
+    /** Piazzamento, es. "1°" o "Oro" (solo impaginazione a specchio). */
+    val position: String = "",
+    val place: String = "",
 ) {
     val infoLine get() = listOf(race, time, date).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("  ·  ")
 }
@@ -96,15 +103,18 @@ object FigurinaRenderer {
         val shadow = 0x5A000000
         val color = spec.club.color
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        val mirror = spec.club.mirror
+        val topAt = { x: Float -> FigurinaGeometry.top(if (mirror) w - x else x, w, h) }
+        val bottomAt = { x: Float -> FigurinaGeometry.bottom(if (mirror) w - x else x, w, h) }
         val top = Path().apply {
             moveTo(0f, 0f)
-            var x = 0; while (x <= w) { lineTo(x.toFloat(), FigurinaGeometry.top(x.toFloat(), w, h)); x += step }
-            lineTo(w.toFloat(), FigurinaGeometry.top(w.toFloat(), w, h)); lineTo(w.toFloat(), 0f); close()
+            var x = 0; while (x <= w) { lineTo(x.toFloat(), topAt(x.toFloat())); x += step }
+            lineTo(w.toFloat(), topAt(w.toFloat())); lineTo(w.toFloat(), 0f); close()
         }
         val bottom = Path().apply {
             moveTo(0f, h.toFloat())
-            var x = 0; while (x <= w) { lineTo(x.toFloat(), h - FigurinaGeometry.bottom(x.toFloat(), w, h)); x += step }
-            lineTo(w.toFloat(), h - FigurinaGeometry.bottom(w.toFloat(), w, h)); lineTo(w.toFloat(), h.toFloat()); close()
+            var x = 0; while (x <= w) { lineTo(x.toFloat(), h - bottomAt(x.toFloat())); x += step }
+            lineTo(w.toFloat(), h - bottomAt(w.toFloat())); lineTo(w.toFloat(), h.toFloat()); close()
         }
         val side = FigurinaGeometry.side(w)
         fill.setShadowLayer(short * 0.012f, short * 0.006f, 0f, shadow)
@@ -122,6 +132,8 @@ object FigurinaRenderer {
         val thick = FigurinaGeometry.thick(w, h)
         val pad = short * 0.04f + side / 2
         val text = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { this.color = Color.WHITE }
+
+        if (mirror) { drawMirror(c, spec, a, w, h, short, thick, pad, text); return }
 
         // In alto a sinistra: stemma, nome della società e sottotitolo
         val logo = a.logos.getValue(spec.club)
@@ -154,6 +166,40 @@ object FigurinaRenderer {
             text.typeface = a.regular
             fit(text, info, w * 0.60f, thick * 0.24f)
             c.drawText(info, w - pad, center(text, h - thick * (if (name.isEmpty()) 0.5f else 0.24f)), text)
+        }
+    }
+
+    /** Impaginazione a specchio: in alto a destra stemma e atleta, in basso a sinistra risultato e luogo / data. */
+    private fun drawMirror(c: Canvas, spec: FigurinaSpec, a: Assets, w: Int, h: Int, short: Float, thick: Float, pad: Float, text: Paint) {
+        val logo = a.logos.getValue(spec.club)
+        val lh = thick * 0.88f
+        val lw = lh * logo.width / logo.height
+        val ly = thick * 0.5f - lh / 2
+        c.drawBitmap(logo, null, RectF(w - pad - lw, ly, w - pad, ly + lh), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        val right = w - pad - lw - short * 0.03f
+        val name = spec.name.trim().uppercase()
+        text.textAlign = Paint.Align.RIGHT
+        if (name.isNotEmpty()) {
+            text.typeface = a.bold
+            fit(text, name, right - w * 0.30f, thick * 0.46f)
+            c.drawText(name, right, center(text, thick * 0.42f), text)
+        }
+        text.typeface = a.regular
+        fit(text, spec.club.title, right - w * 0.30f, thick * 0.2f)
+        c.drawText(spec.club.title, right, center(text, thick * (if (name.isEmpty()) 0.5f else 0.8f)), text)
+
+        val result = listOf(spec.position, spec.race, spec.time).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("  ·  ").uppercase()
+        val where = listOf(spec.place, spec.date).map { it.trim() }.filter { it.isNotEmpty() }.joinToString("  /  ").uppercase()
+        text.textAlign = Paint.Align.LEFT
+        if (result.isNotEmpty()) {
+            text.typeface = a.bold
+            fit(text, result, w * 0.62f, thick * 0.40f)
+            c.drawText(result, pad, center(text, h - thick * (if (where.isEmpty()) 0.5f else 0.6f)), text)
+        }
+        if (where.isNotEmpty()) {
+            text.typeface = a.regular
+            fit(text, where, w * 0.62f, thick * 0.22f)
+            c.drawText(where, pad, center(text, h - thick * (if (result.isEmpty()) 0.5f else 0.24f)), text)
         }
     }
 

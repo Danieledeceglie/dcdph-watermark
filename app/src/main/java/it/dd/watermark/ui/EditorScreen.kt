@@ -936,7 +936,7 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
             val base = t.copy(event = m.id)
             if (base.athlete.isNotBlank()) withAthlete(lists, base, base.athlete) else base
         })
-        if (m != null && m.date.isNotBlank()) vm.updateItem { it.copy(date = Meet.itDate(m.date)) }
+        if (m != null) vm.updateItem { it.copy(date = if (m.date.isNotBlank()) Meet.itDate(m.date) else it.date, place = m.place.ifBlank { it.place }) }
     }
     DropdownField("Atleta", t.athlete, athleteOptions(lists, t),
         onValue = { vm.updateTags(t.copy(athlete = it)) },
@@ -954,6 +954,12 @@ private fun FigurinaPanel(vm: MainViewModel, ui: UiState, item: EditItem, edit: 
             label = { Text("Tempo o misura") }, placeholder = { Text("12\"45 · 4,85 m") }, modifier = Modifier.weight(1f))
         OutlinedTextField(item.date, { v -> vm.updateItem { it.copy(date = v) } }, singleLine = true, colors = fieldColors(),
             label = { Text("Data") }, modifier = Modifier.weight(1f))
+    }
+    if (item.club.mirror) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(item.position, { v -> vm.updateItem { it.copy(position = v) } }, singleLine = true, colors = fieldColors(),
+            label = { Text("Posizione") }, placeholder = { Text("1° · Oro") }, modifier = Modifier.weight(0.4f))
+        OutlinedTextField(item.place, { v -> vm.updateItem { it.copy(place = v) } }, singleLine = true, colors = fieldColors(),
+            label = { Text("Luogo") }, placeholder = { Text("Bari") }, modifier = Modifier.weight(0.6f))
     }
     if (item.club.subtitle.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Mostra \"${item.club.subtitle.trim('"')}\"", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,

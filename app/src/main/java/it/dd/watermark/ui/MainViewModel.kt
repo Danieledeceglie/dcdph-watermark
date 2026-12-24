@@ -102,13 +102,15 @@ data class EditItem(
     val slogan: Boolean = true,
     val time: String = "",
     val date: String = "",
+    val position: String = "",
+    val place: String = "",
     val tagsTouched: Boolean = false,
     val state: ItemState = ItemState.DA_FARE,
     val output: Uri? = null,
     val error: String? = null,
 )
 
-fun EditItem.figurinaSpec() = FigurinaSpec(figurina, club, tags.athlete, tags.race, time, date, slogan)
+fun EditItem.figurinaSpec() = FigurinaSpec(figurina, club, tags.athlete, tags.race, time, date, slogan, position, place)
 
 enum class EditorStep { EDIT, DONE }
 
@@ -509,7 +511,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val next = cur.items[i + 1]
                 val carried = if (next.tagsTouched) next else next.copy(
                     tags = next.tags.copy(album = item.tags.album, team = item.tags.team, race = item.tags.race, event = item.tags.event),
-                    logo = item.logo, cfg = item.cfg, text = item.text, figurina = item.figurina, club = item.club, slogan = item.slogan, date = item.date,
+                    logo = item.logo, cfg = item.cfg, text = item.text, figurina = item.figurina, club = item.club, slogan = item.slogan, date = item.date, place = item.place,
                 )
                 cur.copy(index = i + 1, items = cur.items.mapIndexed { j, it -> if (j == i + 1) carried else it })
             }
