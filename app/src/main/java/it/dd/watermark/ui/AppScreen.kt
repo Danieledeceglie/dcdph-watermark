@@ -150,6 +150,8 @@ fun AppScreen(vm: MainViewModel, ui: UiState) {
     LaunchedEffect(Unit) { vm.checkUpdates(manual = false) }
     val usbAttached by it.dd.watermark.media.UsbCamera.attached.collectAsStateWithLifecycle()
     LaunchedEffect(usbAttached) { if (usbAttached > 0) tab = Tab.CAMERA }
+    val openReq by it.dd.watermark.service.SiteNotifyWorker.openRequests.collectAsStateWithLifecycle()
+    LaunchedEffect(openReq) { if (openReq) tab = Tab.SITE }
     LaunchedEffect(Unit) {
         if (ui.onboardingDone && !SystemHelpers.hasFullMediaAccess(ctx)) permLauncher.launch(SystemHelpers.requestedPermissions())
     }
@@ -654,8 +656,22 @@ private fun SiteSection(current: SiteSettings, vm: MainViewModel) {
         }
         Text("Il Portfolio riceve sempre 2560 px. Sul sito non vengono mai inviati i dati GPS.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = { vm.saveSite(SiteSettings(url, token, maxSide)); vm.testSite(); vm.loadSiteEvents() },
+        Button(onClick = { vm.saveSite(SiteSettings(url, token, maxSide)); vm.testSite(); vm.loadSiteEvents()
+            if (it.dd.watermark.data.Prefs(ctx).siteNotify) it.dd.watermark.service.SiteNotifyWorker.schedule(ctx) },
             enabled = url.isNotBlank() && token.isNotBlank()) { Text("Salva e prova") }
+        var notify by remember { mutableStateOf(it.dd.watermark.data.Prefs(ctx).siteNotify) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Notifiche dal sito")
+                Text("Avviso sul telefono quando qualcuno chiede gli originali o ti scrive dal modulo Contatti (controllo ogni 15 minuti).",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = notify, onCheckedChange = { on ->
+                notify = on
+                it.dd.watermark.data.Prefs(ctx).siteNotify = on
+                if (on) it.dd.watermark.service.SiteNotifyWorker.schedule(ctx) else it.dd.watermark.service.SiteNotifyWorker.cancel(ctx)
+            })
+        }
     }
 }
 

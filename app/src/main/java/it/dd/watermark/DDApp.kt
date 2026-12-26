@@ -13,6 +13,7 @@ class DDApp : Application() {
         seedBundledLogos()
         if (Prefs(this).monitoringEnabled) ScanWorkers.schedule(this)
         if (Prefs(this).autoUpdate) runCatching { UpdateWorker.schedule(this) }
+        if (Prefs(this).siteNotify && Prefs(this).siteToken.length >= 32) runCatching { it.dd.watermark.service.SiteNotifyWorker.schedule(this) }
     }
 
     /** Copia i loghi inclusi nell'APK (assets/logos) nella libreria, una volta per versione del pacchetto loghi. */

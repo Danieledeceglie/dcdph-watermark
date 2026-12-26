@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,6 +89,10 @@ internal fun SiteTab(vm: MainViewModel, ui: UiState, navigate: (Tab) -> Unit) {
     var created by remember { mutableStateOf<NewGallery?>(null) }
     var page by remember { mutableStateOf<SitePage?>(null) }
     var overview by remember { mutableStateOf<SiteOverview?>(null) }
+    val openReq by it.dd.watermark.service.SiteNotifyWorker.openRequests.collectAsStateWithLifecycle()
+    LaunchedEffect(openReq) {
+        if (openReq) { page = SitePage.Requests; it.dd.watermark.service.SiteNotifyWorker.openRequests.value = false }
+    }
     LaunchedEffect(ui.site.configured, page) {
         if (ui.site.configured && page == null) {
             vm.loadSiteEvents()

@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         link.value = intent.data
+        if (intent.getBooleanExtra(it.dd.watermark.service.SiteNotifyWorker.EXTRA_OPEN, false)) it.dd.watermark.service.SiteNotifyWorker.openRequests.value = true
         if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) it.dd.watermark.media.UsbCamera.attached.value++
     }
 
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         link.value = intent?.data
+        if (intent?.getBooleanExtra(it.dd.watermark.service.SiteNotifyWorker.EXTRA_OPEN, false) == true) it.dd.watermark.service.SiteNotifyWorker.openRequests.value = true
         if (intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) it.dd.watermark.media.UsbCamera.attached.value++
         setContent {
             val vm: MainViewModel = viewModel()

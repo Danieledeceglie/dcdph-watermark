@@ -101,7 +101,7 @@ internal sealed class SitePage(val title: String) {
     data object Galleries : SitePage("Gallerie")
     data class Gallery(val slug: String) : SitePage("Galleria") { override val parent get() = Galleries }
     data class Photos(val scope: String, val from: SitePage? = null) : SitePage("Foto") { override val parent get() = from }
-    data object Requests : SitePage("Richieste e atleti")
+    data object Requests : SitePage("Richieste e messaggi")
     data object Texts : SitePage("Testi e social")
     data object Stats : SitePage("Visite")
 }
@@ -131,14 +131,18 @@ internal fun SiteDashboard(o: SiteOverview?, open: (SitePage) -> Unit) {
     val tiles = listOf(
         Triple(SitePage.Galleries, Icons.Rounded.Collections, o?.let { "${it.galleries} gallerie" } ?: "Crea, modifica, nascondi"),
         Triple(SitePage.Photos(SiteApi.PORTFOLIO), Icons.Rounded.PhotoLibrary, o?.let { "${it.photos} in gallerie · ${it.portfolio} portfolio" } ?: "Pubblica ed elimina"),
-        Triple(SitePage.Requests, Icons.Rounded.Group, o?.let { if (it.requestsUnread > 0) "${it.requestsUnread} da leggere · ${it.athletes} atleti" else "${it.athletes} atleti iscritti" } ?: "Originali e iscritti"),
-        Triple(SitePage.Texts, Icons.Rounded.TextFields, o?.let { if (it.paypal.isBlank()) "Social · PayPal non impostato" else "Social · PayPal attivo" } ?: "Home, contatti, social"),
+        Triple(SitePage.Requests, Icons.Rounded.Group, o?.let { listOfNotNull(
+            "${it.requestsUnread} richieste nuove".takeIf { _ -> it.requestsUnread > 0 },
+            "${it.messagesUnread} messaggi".takeIf { _ -> it.messagesUnread > 0 },
+            "${it.athletes} atleti",
+        ).joinToString(" · ") } ?: "Originali, messaggi, iscritti"),
+        Triple(SitePage.Texts, Icons.Rounded.TextFields, o?.let { if (it.supportLinks == 0 && it.paypal.isBlank()) "Social · Supportami spento" else "Social · Supportami attivo" } ?: "Home, contatti, social"),
     )
     Text("GESTISCI IL SITO", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 4.dp))
     tiles.chunked(2).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             row.forEach { (page, icon, sub) ->
-                val badge = page == SitePage.Requests && (o?.requestsUnread ?: 0) > 0
+                val badge = page == SitePage.Requests && ((o?.requestsUnread ?: 0) + (o?.messagesUnread ?: 0)) > 0
                 Column(
                     Modifier.weight(1f).height(128.dp).clip(RoundedCornerShape(20.dp))
                         .background(if (page == SitePage.Galleries) Pista.Red else MaterialTheme.colorScheme.surfaceContainerLow)
@@ -174,7 +178,7 @@ internal fun SitePageView(vm: MainViewModel, ui: UiState, page: SitePage, go: (S
             SitePage.Galleries -> GalleriesPage(vm, ui, go)
             is SitePage.Gallery -> GalleryPage(vm, ui, page.slug, go)
             is SitePage.Photos -> PhotosPage(vm, page.scope, go)
-            SitePage.Requests -> RequestsPage(vm)
+            SitePage.Requests -> RequestsPage(vm) { a, t -> AthleteRow(a, t) }
             SitePage.Texts -> TextsPage(vm, ui)
             SitePage.Stats -> StatsPage(vm)
         }
@@ -220,27 +224,48 @@ private fun GalleriesPage(vm: MainViewModel, ui: UiState, go: (SitePage?) -> Uni
         colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White),
     ) { Text("+ NUOVA GALLERIA", fontWeight = FontWeight.Black, letterSpacing = 1.sp) }
     val l = list ?: return Loading()
-    if (l.isEmpty()) Empty("Nessuna galleria.")
-    l.forEach { g ->
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .clickable { go(SitePage.Gallery(g.slug)) }.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (g.cover.isNotBlank()) RemoteThumb(g.slug, g.cover, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), 200)
-            else Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(Pista.Navy), contentAlignment = Alignment.Center) {
-                Text(g.title.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 24.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(g.title, fontWeight = FontWeight.Black, maxLines = 1)
-                Text(listOfNotNull(g.date.takeIf { it.isNotBlank() }?.let(::itDateShort), "${g.photos} foto", "${g.athletes} atleti").joinToString(" · "),
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (g.hidden) Text("NASCOSTA", fontSize = 11.sp, fontWeight = FontWeight.Black, color = Pista.Red)
-        }
+    var archive by rememberSaveable { mutableStateOf(false) }
+    val nArch = l.count { it.archived }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(!archive, { archive = false }, label = { Text("Sul sito (${l.size - nArch})") })
+        FilterChip(archive, { archive = true }, label = { Text("Archiviate ($nArch)") })
     }
+    val shown = l.filter { it.archived == archive }
+    if (shown.isEmpty()) Empty(if (archive) "Nessuna galleria archiviata." else "Nessuna galleria sul sito.")
+    shown.groupBy { it.date.take(4).takeIf { y -> y.length == 4 && y.all(Char::isDigit) } ?: "Senza data" }
+        .toSortedMap(compareByDescending { it }).forEach { (year, items) ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                Text(year, fontWeight = FontWeight.Black, fontSize = 24.sp)
+                Spacer(Modifier.width(10.dp))
+                Text("${items.size} eventi · ${items.sumOf { it.photos }} foto", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items.sortedByDescending { it.date }.forEach { g -> GalleryRow(g) { go(SitePage.Gallery(g.slug)) } }
+        }
     TextButton(onClick = { reload++ }) { Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Aggiorna") }
+}
+
+@Composable
+private fun GalleryRow(g: SiteGallery, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (g.cover.isNotBlank()) RemoteThumb(g.slug, g.cover, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), 200)
+        else Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(Pista.Navy), contentAlignment = Alignment.Center) {
+            Text(g.title.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 24.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(g.title, fontWeight = FontWeight.Black, maxLines = 1)
+            Text(listOfNotNull(g.date.takeIf { it.isNotBlank() }?.let(::itDateShort), "${g.photos} foto", "${g.athletes} atleti").joinToString(" · "),
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            when { g.archived -> "ARCHIVIATA"; g.isPublic -> "PUBBLICA"; else -> "PRIVATA" }, fontSize = 11.sp, fontWeight = FontWeight.Black,
+            color = when { g.archived -> Color(0xFFE0A100); g.isPublic -> Color(0xFF2FBF71); else -> MaterialTheme.colorScheme.onSurfaceVariant },
+        )
+    }
 }
 
 @Composable
@@ -306,23 +331,34 @@ private fun GalleryPage(vm: MainViewModel, ui: UiState, slug: String, go: (SiteP
     Section("Visibilità") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (gal.hidden) "Nascosta" else "Visibile in Eventi", fontWeight = FontWeight.Bold)
-                Text(if (gal.hidden) "Non compare nell'elenco; chi ha il link e la password entra comunque."
-                else "Compare nella pagina Eventi del sito.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (gal.archived) "Archiviata" else "Sul sito", fontWeight = FontWeight.Bold)
+                Text(if (gal.archived) "Non compare sul sito e il link torna a chiedere la password. Le foto restano: puoi rimetterla quando vuoi."
+                else "Compare nella pagina Eventi. Spegni per archiviarla.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(!gal.hidden, { visible -> save(mapOf("hidden" to if (visible) "0" else "1"), if (visible) "Galleria visibile" else "Galleria nascosta") },
+            Switch(!gal.archived, { on -> save(mapOf("hidden" to if (on) "0" else "1"), if (on) "Galleria di nuovo sul sito" else "Galleria archiviata") },
                 enabled = !busy)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (gal.isPublic) "Pubblica" else "Privata (con password)", fontWeight = FontWeight.Bold)
-                Text(if (gal.isPublic) "Chiunque vede le foto senza password. Per gli originali servono comunque nome, email e cellulare."
+                Text(if (gal.publicFlag) "Pubblica" else "Privata (con password)", fontWeight = FontWeight.Bold)
+                Text(if (gal.publicFlag) "Chiunque vede le foto senza password" + (if (gal.archived) " (quando la togli dall'archivio)." else ". Per gli originali servono comunque nome, email e cellulare.")
                 else "Per entrare servono la password della galleria e i dati dell'atleta.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(gal.isPublic, { pub -> save(mapOf("public" to if (pub) "1" else "0"), if (pub) "Galleria pubblica" else "Galleria privata") },
+            Switch(gal.publicFlag, { pub -> save(mapOf("public" to if (pub) "1" else "0"), if (pub) "Galleria pubblica" else "Galleria privata") },
+                enabled = !busy)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Supportami", fontWeight = FontWeight.Bold)
+                Text("Quando chiedono gli originali mostra l'invito (non obbligatorio) a sostenerti con Satispay, PayPal…",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(gal.support, { on -> save(mapOf("support" to if (on) "1" else "0"), if (on) "Supportami attivo" else "Supportami spento") },
                 enabled = !busy)
         }
     }
+
+    WatermarkSection(vm, slug, gal.wm) { load(it) }
 
     Section("Dati della galleria") {
         OutlinedTextField(title, { title = it }, label = { Text("Nome evento") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -505,98 +541,6 @@ private fun PhotosPage(vm: MainViewModel, scopeName: String, go: (SitePage?) -> 
     }
 }
 
-// ------------------------------------------------------------------ Richieste e atleti
-
-@Composable
-private fun RequestsPage(vm: MainViewModel) {
-    val ctx = LocalContext.current
-    val cs = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) }
-    var requests by remember { mutableStateOf<List<SiteRequest>?>(null) }
-    var athletes by remember { mutableStateOf<List<SiteAthlete>?>(null) }
-    var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) {
-        SiteApi.requests(ctx).onSuccess { requests = it }.onFailure { vm.toast(it.message ?: "Errore"); requests = emptyList() }
-        SiteApi.athletes(ctx).onSuccess { athletes = it }.onFailure { athletes = emptyList() }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(tab == 0, { tab = 0 }, label = { Text("Richieste originali (${requests?.count { !it.read } ?: 0} nuove)") })
-        FilterChip(tab == 1, { tab = 1 }, label = { Text("Atleti (${athletes?.size ?: 0})") })
-    }
-    if (tab == 0) {
-        Text("Quando qualcuno chiede gli originali, il sito prova a mandargli il link via email. Per essere sicuro che arrivi, usa «Invia link» (WhatsApp, SMS…).",
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = {
-            cs.launch {
-                SiteApi.mailTest(ctx).onSuccess { (ok, to) ->
-                    vm.toast(if (ok) "Email di prova inviata a $to: controlla la posta (anche lo spam)" else "Il server non riesce a inviare email: usa «Invia link»")
-                }.onFailure { vm.toast(it.message ?: "Errore") }
-            }
-        }) { Text("Prova invio email del sito") }
-        val r = requests ?: return Loading()
-        if (r.isEmpty()) Empty("Nessuna richiesta.")
-        r.forEach { q ->
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(if (q.read) 0.dp else 2.dp, if (q.read) Color.Transparent else Pista.Red, RoundedCornerShape(16.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(q.name.ifBlank { q.email }, fontWeight = FontWeight.Black)
-                if (q.email.isNotBlank()) Text(q.email, fontSize = 13.sp, color = Pista.Red)
-                if (q.phone.isNotBlank()) Text("WhatsApp ${q.phone}", fontSize = 13.sp, color = Pista.Red)
-                Text("${q.photos} foto · ${q.event} · ${itDateShort(q.date)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (q.message.isNotBlank()) Text(q.message, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        cs.launch {
-                            SiteApi.requestLink(ctx, q.id, email = false).onSuccess { (url, _) ->
-                                val first = q.name.trim().split(" ").firstOrNull().orEmpty()
-                                val text = "Ciao${if (first.isNotBlank()) " $first" else ""}! Ecco le tue foto in alta qualità (${q.photos}): $url\nIl link scade tra 7 giorni. — Daniele de Ceglie"
-                                val digits = q.phone.filter { it.isDigit() }
-                                if (digits.length >= 10) runCatching {
-                                    ctx.startActivity(Intent(Intent.ACTION_VIEW,
-                                        Uri.parse("https://wa.me/$digits?text=" + Uri.encode(text))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                } else runCatching {
-                                    ctx.startActivity(Intent.createChooser(
-                                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
-                                        "Invia il link a ${q.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                }
-                            }.onFailure { vm.toast(it.message ?: "Errore") }
-                        }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = Pista.Red, contentColor = Color.White)) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Invia link")
-                    }
-                    if (q.email.isNotBlank()) OutlinedButton(onClick = {
-                        cs.launch {
-                            SiteApi.requestLink(ctx, q.id, email = true).onSuccess { (_, sent) ->
-                                vm.toast(if (sent == true) "Email rimandata a ${q.email}" else "Il server non è riuscito a mandare l'email: usa «Invia link»")
-                            }.onFailure { vm.toast(it.message ?: "Errore") }
-                        }
-                    }) { Text("Rimanda email") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (q.email.isNotBlank()) OutlinedButton(onClick = {
-                        runCatching {
-                            ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + q.email))
-                                .putExtra(Intent.EXTRA_SUBJECT, "Le tue foto").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                    }) { Icon(Icons.Rounded.Mail, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Scrivi") }
-                    if (!q.read) TextButton(onClick = {
-                        cs.launch { SiteApi.markRead(ctx, q.id).onSuccess { reload++ }.onFailure { vm.toast(it.message ?: "Errore") } }
-                    }) { Text("Segna come letta") }
-                }
-            }
-        }
-    } else {
-        val a = athletes ?: return Loading()
-        if (a.isEmpty()) Empty("Nessun atleta iscritto.")
-        a.groupBy { it.event }.forEach { (event, list) ->
-            Section("$event (${list.size})") { list.forEach { AthleteRow(it, event) } }
-        }
-    }
-}
-
 // ------------------------------------------------------------------ Testi e contatti
 
 private val TEXT_GROUPS = listOf(
@@ -604,7 +548,6 @@ private val TEXT_GROUPS = listOf(
     "Chi sono" to listOf("about_lede" to "Presentazione", "about_how" to "Come mi muovo", "about_what" to "Cosa fotografo (una voce per riga)", "about_nonprofit" to "Senza scopo di lucro"),
     "Contatti" to listOf("contact_lede" to "Frase della pagina Contatti", "email" to "Email", "phone" to "Telefono / WhatsApp"),
     "Social" to listOf("instagram" to "Instagram (@nome o link)", "facebook" to "Facebook (nome pagina o link)", "tiktok" to "TikTok (@nome o link)"),
-    "Supportami" to listOf("paypal" to "Link PayPal.me (vuoto = pulsante nascosto)"),
     "Piè di pagina" to listOf("disclaimer" to "Nota in fondo al sito"),
 )
 
@@ -632,17 +575,15 @@ private fun TextsPage(vm: MainViewModel, ui: UiState) {
                     }),
                 )
             }
-            if (group == "Supportami") Text("Crea il link gratis nell'app PayPal (profilo → PayPal.me). È un gesto libero: non legarlo al download delle foto.",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(
-            enabled = !busy && changed.isNotEmpty(),
+            enabled = !busy && changed.filterKeys { it != "paypal" }.isNotEmpty(),
             onClick = {
                 busy = true
                 cs.launch {
-                    SiteApi.saveTexts(ctx, changed).onSuccess { original = it; values.clear(); values.putAll(it); vm.toast("Sito aggiornato") }
+                    SiteApi.saveTexts(ctx, changed.filterKeys { it != "paypal" }).onSuccess { original = it; values.clear(); values.putAll(it); vm.toast("Sito aggiornato") }
                         .onFailure { vm.toast(it.message ?: "Errore") }
                     busy = false
                 }
@@ -652,6 +593,7 @@ private fun TextsPage(vm: MainViewModel, ui: UiState) {
         TextButton(onClick = { open(ctx, siteBase(ui)) }) { Text("Vedi il sito") }
     }
     Text("Lascia un campo vuoto per tornare al testo predefinito.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SupportSection(vm)
 }
 
 // ------------------------------------------------------------------ Visite

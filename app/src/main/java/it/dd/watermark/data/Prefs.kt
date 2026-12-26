@@ -148,6 +148,20 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("event_folders_done", emptySet())?.toSet() ?: emptySet()
         set(v) = sp.edit().putStringSet("event_folders_done", v).apply()
 
+    /** Notifiche per nuove richieste di originali e messaggi dal sito. */
+    var siteNotify: Boolean
+        get() = sp.getBoolean("site_notify", true)
+        set(v) = sp.edit().putBoolean("site_notify", v).apply()
+    var siteNotifyPrimed: Boolean
+        get() = sp.getBoolean("site_notify_primed", false)
+        set(v) = sp.edit().putBoolean("site_notify_primed", v).apply()
+    var siteSeenRequests: Set<String>
+        get() = sp.getStringSet("site_seen_req", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("site_seen_req", v).apply()
+    var siteSeenMessages: Set<String>
+        get() = sp.getStringSet("site_seen_msg", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("site_seen_msg", v).apply()
+
     /** Primo avvio guidato completato. */
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
