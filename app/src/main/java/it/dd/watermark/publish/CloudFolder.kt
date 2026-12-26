@@ -70,6 +70,12 @@ object CloudFolder {
         "${path.trim('/')}/$name"
     }
 
+    /** Crea (se manca) la sottocartella <path>; true se esiste alla fine. */
+    fun ensureDir(ctx: Context, path: String): Boolean = runCatching {
+        val base = root(ctx) ?: return false
+        sub(base, path) != null
+    }.getOrDefault(false)
+
     /** Rinomina una sottocartella (es. il giorno rinominato con il nome della gara). */
     fun rename(ctx: Context, path: String, newName: String): Boolean = runCatching {
         val base = root(ctx) ?: return false

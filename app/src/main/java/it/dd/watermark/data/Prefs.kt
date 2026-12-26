@@ -135,6 +135,19 @@ class Prefs(context: Context) {
         get() = sp.getString("camera_cloud_folder", "Foto reflex") ?: "Foto reflex"
         set(v) = sp.edit().putString("camera_cloud_folder", v.trim().trim('/').ifEmpty { "Foto reflex" }).apply()
 
+    /** Per ogni evento del sito crea una cartella sul cloud (Nextcloud / Aruba Drive). */
+    var eventFolders: Boolean
+        get() = sp.getBoolean("event_folders", true)
+        set(v) = sp.edit().putBoolean("event_folders", v).apply()
+    /** Cartella principale degli eventi sul cloud: dentro <anno>/<data titolo>. */
+    var eventFoldersRoot: String
+        get() = sp.getString("event_folders_root", "Eventi") ?: "Eventi"
+        set(v) = sp.edit().putString("event_folders_root", v.trim().trim('/').ifEmpty { "Eventi" }).apply()
+    /** Eventi per cui la cartella è già stata creata (slug). */
+    var eventFoldersDone: Set<String>
+        get() = sp.getStringSet("event_folders_done", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("event_folders_done", v).apply()
+
     /** Primo avvio guidato completato. */
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)

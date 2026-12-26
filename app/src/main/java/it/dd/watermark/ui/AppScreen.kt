@@ -744,6 +744,23 @@ private fun DriveSection(current: DriveSettings, vm: MainViewModel) {
         OutlinedTextField(camFolder, { camFolder = it; prefs.cameraCloudFolder = it },
             label = { Text("Cartella su Nextcloud per gli originali") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Hint("Dentro questa cartella ne viene creata una per giorno, con lo stesso nome della cartella sul telefono.")
+        Spacer(Modifier.height(8.dp))
+        Text("Cartelle degli eventi", fontWeight = FontWeight.Bold)
+        var evFolders by remember { mutableStateOf(prefs.eventFolders) }
+        var evRoot by remember { mutableStateOf(prefs.eventFoldersRoot) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Crea una cartella per ogni evento del sito")
+                Text("Quando crei un evento (dall'app o dal sito) compare su Nextcloud: $evRoot/anno/data titolo.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = evFolders, onCheckedChange = { evFolders = it; prefs.eventFolders = it })
+        }
+        OutlinedTextField(evRoot, { evRoot = it; prefs.eventFoldersRoot = it },
+            label = { Text("Cartella principale degli eventi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedButton(onClick = {
+            vm.loadSiteEventsThen { list -> vm.syncEventFolders(list, force = true) }
+        }) { Text("Crea adesso le cartelle degli eventi") }
     }
 }
 

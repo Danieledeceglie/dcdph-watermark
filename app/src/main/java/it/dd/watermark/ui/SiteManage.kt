@@ -212,7 +212,7 @@ private fun GalleriesPage(vm: MainViewModel, ui: UiState, go: (SitePage?) -> Uni
     var list by remember { mutableStateOf<List<SiteGallery>?>(null) }
     var creating by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) { SiteApi.galleries(ctx).onSuccess { list = it }.onFailure { vm.toast(it.message ?: "Errore"); list = emptyList() } }
+    LaunchedEffect(reload) { SiteApi.galleries(ctx).onSuccess { list = it; vm.syncEventFolders(it.map { g -> Triple(g.slug, g.title, g.date) }) }.onFailure { vm.toast(it.message ?: "Errore"); list = emptyList() } }
     if (creating) NewGalleryDialog(vm, onDismiss = { creating = false }) { g -> creating = false; go(SitePage.Gallery(g.event.slug)) }
 
     Button(

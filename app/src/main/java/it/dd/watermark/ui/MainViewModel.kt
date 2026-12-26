@@ -28,6 +28,8 @@ import it.dd.watermark.service.MonitorService
 import it.dd.watermark.service.ScanWorkers
 import it.dd.watermark.share.WhatsAppShare
 import it.dd.watermark.publish.NewGallery
+import it.dd.watermark.publish.CloudEvents
+import it.dd.watermark.publish.CloudFolder
 import it.dd.watermark.publish.Publisher
 import it.dd.watermark.publish.SiteEvent
 import it.dd.watermark.update.UpdateState
@@ -390,15 +392,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadSiteEvents() = viewModelScope.launch {
         if (!_ui.value.site.configured) return@launch
-        Publisher.siteEvents(ctx).onSuccess { list -> _ui.update { it.copy(siteEvents = list) } }
+        Publisher.siteEvents(ctx).onSuccess { list ->
+            _ui.update { it.copy(siteEvents = list) }
+            syncEventFolders(list.map { Triple(it.slug, it.title, it.date) })
+        }
             .onFailure { toast("Eventi del sito: ${it.message}") }
     }
 
     /** Crea una galleria evento sul sito; in caso di successo aggiorna l'elenco. */
     suspend fun createGallery(title: String, date: String, password: String, partner: String): Result<NewGallery> {
         val r = Publisher.createEvent(ctx, title.trim(), date.trim(), password.trim(), partner.trim())
-        r.onSuccess { g -> _ui.update { it.copy(siteEvents = listOf(g.event) + it.siteEvents) } }
+        r.onSuccess { g ->
+            _ui.update { it.copy(siteEvents = listOf(g.event) + it.siteEvents) }
+            syncEventFolders(listOf(Triple(g.event.slug, g.event.title, g.event.date)))
+        }
         return r
+    }
+
+    /** Scarica l'elenco eventi dal sito e poi esegue [then] con (slug, titolo, data). */
+    fun loadSiteEventsThen(then: (List<Triple<String, String, String>>) -> Unit) = viewModelScope.launch {
+        if (!_ui.value.site.configured) { toast("Collega prima il sito"); return@launch }
+        Publisher.siteEvents(ctx).onSuccess { list -> then(list.map { Triple(it.slug, it.title, it.date) }) }
+            .onFailure { toast("Eventi del sito: ${it.message}") }
+    }
+
+    /** Crea sul cloud la cartella degli eventi nuovi (Eventi/anno/data titolo). */
+    fun syncEventFolders(events: List<Triple<String, String, String>>, force: Boolean = false) = viewModelScope.launch {
+        val n = CloudEvents.sync(ctx, events, force)
+        if (n == 1) toast("Creata la cartella dell'evento su Nextcloud")
+        else if (n > 1) toast("Create $n cartelle evento su Nextcloud")
+        else if (force) toast(if (CloudFolder.configured(ctx)) "Cartelle evento già presenti" else "Scegli prima la cartella Nextcloud")
     }
 
     /** Collegamento dal pulsante "Collega l'app" dell'area admin (link dcdwatermark://connect). */
