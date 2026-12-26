@@ -60,6 +60,7 @@ import it.dd.watermark.publish.SiteAthlete
 import it.dd.watermark.publish.SiteGallery
 import it.dd.watermark.publish.SiteMessage
 import it.dd.watermark.publish.SiteRequest
+import it.dd.watermark.publish.SiteRequests
 import it.dd.watermark.publish.SiteSupport
 import it.dd.watermark.publish.SiteWatermark
 import kotlinx.coroutines.delay
@@ -165,13 +166,13 @@ internal fun RequestsPage(vm: MainViewModel, athleteRow: @Composable (SiteAthlet
     val ctx = LocalContext.current
     val cs = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
-    var data by remember { mutableStateOf<it.dd.watermark.publish.SiteRequests?>(null) }
+    var data by remember { mutableStateOf<SiteRequests?>(null) }
     var messages by remember { mutableStateOf<List<SiteMessage>?>(null) }
     var athletes by remember { mutableStateOf<List<SiteAthlete>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     val sending = remember { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(reload) {
-        SiteApi.requestsAll(ctx).onSuccess { data = it }.onFailure { vm.toast(it.message ?: "Errore"); data = it.dd.watermark.publish.SiteRequests(emptyList(), "manual", "") }
+        SiteApi.requestsAll(ctx).onSuccess { data = it }.onFailure { vm.toast(it.message ?: "Errore"); data = SiteRequests(emptyList(), "manual", "") }
         SiteApi.messages(ctx).onSuccess { messages = it }.onFailure { messages = emptyList() }
         SiteApi.athletes(ctx).onSuccess { athletes = it }.onFailure { athletes = emptyList() }
     }
